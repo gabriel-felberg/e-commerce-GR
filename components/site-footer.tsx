@@ -1,4 +1,10 @@
-export function SiteFooter({ whatsappNumber }: { whatsappNumber: string }) {
+export function SiteFooter({
+  whatsappNumber,
+  location,
+}: {
+  whatsappNumber: string;
+  location: string;
+}) {
   return (
     <footer className="site-footer">
       <a className="brand footer-brand" href="#inicio" aria-label="GR Açaí">
@@ -7,7 +13,7 @@ export function SiteFooter({ whatsappNumber }: { whatsappNumber: string }) {
       </a>
       <p>Um negócio que acredita na inclusão, no amor e no acolhimento. 💜</p>
       <a className="footer-whatsapp" href={`https://wa.me/${whatsappNumber}`} target="_blank" rel="noreferrer">
-        (27) 98838-9620 · Morro da Caixa d’água
+        (27) 98838-9620 · {location}
       </a>
       <span>© 2026 GR Açaí. Feito com carinho.</span>
       <div className="photo-credit">

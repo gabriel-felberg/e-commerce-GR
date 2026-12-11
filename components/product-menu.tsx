@@ -2,60 +2,91 @@ import {
   money,
   sizeCardImages,
   sizeCardTitles,
-  sizeDescriptions,
   sizeOptions,
   type Product,
-  type Size,
+  type ProductOption,
 } from "../lib/catalog";
 import { Icon } from "./icon";
 
 type ProductMenuProps = {
-  product: Product;
-  onChooseSize: (size: Size) => void;
+  products: Product[];
+  kicker: string;
+  title: string;
+  description: string;
+  onChooseOption: (product: Product, option: ProductOption) => void;
 };
 
-export function ProductMenu({ product, onChooseSize }: ProductMenuProps) {
+export function ProductMenu({
+  products,
+  kicker,
+  title,
+  description,
+  onChooseOption,
+}: ProductMenuProps) {
   return (
     <section className="menu-section" id="cardapio">
       <div className="section-heading">
         <div>
-          <div className="section-kicker">AÇAÍ É AQUI!</div>
-          <h2>O mesmo açaí. <span>Seu tamanho ideal.</span></h2>
-          <p>Escolha o tamanho do copo e personalize com seus adicionais favoritos.</p>
+          <div className="section-kicker">{kicker}</div>
+          <h2>{title}</h2>
+          <p>{description}</p>
         </div>
       </div>
       <div className="product-grid">
-        {sizeOptions.map((size) => (
-          <article className="product-card" key={size}>
-            <div
-              className="product-image"
-              style={{ backgroundImage: `url("${sizeCardImages[size]}")` }}
-              role="img"
-              aria-label={`Açaí com frutas frescas, ${size.replace("ml", " ml")}`}
-            >
-              <span className="product-badge">{size.replace("ml", " ml")}</span>
-            </div>
-            <div className="product-details">
-              <h3>{sizeCardTitles[size]}</h3>
-              <p>{sizeDescriptions[size]}</p>
-              <div className="product-card-footer">
-                <div className="product-price">
-                  <small>preço do copo</small>
-                  <strong>{money(product.prices[size])}</strong>
-                </div>
-                <button
-                  className="add-button"
-                  type="button"
-                  onClick={() => onChooseSize(size)}
-                  aria-label={`Montar ${product.name} de ${size.replace("ml", " ml")}`}
-                >
-                  <Icon name="plus" size={19} />
-                  <span>Montar copo</span>
-                </button>
+        {products.some((product) => product.options.length) ? products.flatMap((product) =>
+          product.options.map((option) => {
+            const legacySize =
+              product.id === 1
+                ? sizeOptions.find((size) => option.id === `size-${size}`)
+                : undefined;
+            const hasLegacySize = legacySize !== undefined;
+            return (
+            <article className="product-card" key={`${product.id}-${option.id}`}>
+              <div
+                className="product-image"
+                style={{ backgroundImage: `url("${legacySize ? sizeCardImages[legacySize] : product.image}")` }}
+                role="img"
+                aria-label={`${product.name}, ${option.label}`}
+              >
+                <span className="product-badge">
+                  {hasLegacySize ? option.label : product.category ?? option.label}
+                </span>
               </div>
-            </div>
-          </article>
-        ))}
+              <div className="product-details">
+                <h3>{product.name}</h3>
+                <p>{legacySize ? `${sizeCardTitles[legacySize]} · ${product.description}` : product.description}</p>
+                <div className="product-card-footer">
+                  <div className="product-price">
+                    <small>{hasLegacySize ? "preço do copo" : `${option.label} · preço`}</small>
+                    <strong>{money(option.price)}</strong>
+                  </div>
+                  <button
+                    className="add-button"
+                    type="button"
+                    onClick={() => onChooseOption(product, option)}
+                    aria-label={`Adicionar ${product.name} · ${option.label}`}
+                  >
+                    <Icon name="plus" size={19} />
+                    <span>
+                      {product.customizable === false
+                        ? "Adicionar"
+                        : hasLegacySize
+                          ? "Montar copo"
+                          : "Personalizar"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </article>
+            );
+          }),
+        ) : (
+          <div className="empty-search">
+            <span>✿</span>
+            <h3>Estamos atualizando a vitrine</h3>
+            <p>Volte em breve para conferir os produtos disponíveis.</p>
+          </div>
+        )}
       </div>
     </section>
   );

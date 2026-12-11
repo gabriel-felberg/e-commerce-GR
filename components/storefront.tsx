@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { AnnouncementBar } from "./announcement-bar";
+import { AccountDialog, type CustomerProfile } from "./account-dialog";
+import { AdminPanel } from "./admin-panel";
 import { BenefitsSection } from "./benefits-section";
 import { CartDrawer } from "./cart-drawer";
 import { DeliveryBanner } from "./delivery-banner";
@@ -12,20 +21,177 @@ import { SiteHeader } from "./site-header";
 import {
   getAddonName,
   getAddonPrice,
+  isRestrictedAcaiOption,
   money,
-  products,
   whatsappNumber,
   type CartItem,
   type PaymentMethod,
   type Product,
-  type Size,
+  type ProductOption,
 } from "../lib/catalog";
 import { getCartSnapshot, getServerCartSnapshot, parseCart, subscribeToCart } from "../lib/cart";
+import {
+  defaultAdminStoreData,
+  parseAdminStoreData,
+  parseWhatsAppRequests,
+  type WhatsAppRequest,
+} from "../lib/admin-data";
+import {
+  getAdminStoreSnapshot,
+  getRequestsSnapshot,
+  getServerAdminStoreSnapshot,
+  getServerRequestsSnapshot,
+  subscribeToAdminStore,
+  subscribeToRequests,
+} from "../lib/admin-store";
+import { getSupabaseClient } from "../lib/supabase-client";
+import {
+  cacheAdminStore,
+  cacheWhatsAppRequests,
+  loadAdminDataAndMigrateLocal,
+  loadPublicStorefront,
+  loadSupabaseProfile,
+  saveSupabaseOrder,
+  saveSupabaseStorefront,
+} from "../lib/supabase-persistence";
 
 export function Storefront() {
-  const generatedOrderId = useId().replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   const [lightMode, setLightMode] = useState(false);
   const [activeSection, setActiveSection] = useState("inicio");
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminSaveError, setAdminSaveError] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+  const [orderSaving, setOrderSaving] = useState(false);
+  const adminStoreSnapshot = useSyncExternalStore(
+    subscribeToAdminStore,
+    getAdminStoreSnapshot,
+    getServerAdminStoreSnapshot,
+  );
+  const requestsSnapshot = useSyncExternalStore(
+    subscribeToRequests,
+    getRequestsSnapshot,
+    getServerRequestsSnapshot,
+  );
+  const adminStoreResult = useMemo(() => {
+    try {
+      return {
+        data: parseAdminStoreData(adminStoreSnapshot) ?? defaultAdminStoreData,
+        error: "",
+      };
+    } catch {
+      return {
+        data: defaultAdminStoreData,
+        error: "O catálogo salvo está inválido e não pôde ser carregado.",
+      };
+    }
+  }, [adminStoreSnapshot]);
+  const requestsResult = useMemo(() => {
+    try {
+      return { data: parseWhatsAppRequests(requestsSnapshot), error: "" };
+    } catch {
+      return {
+        data: [] as WhatsAppRequest[],
+        error: "O histórico salvo contém dados inválidos e não pôde ser carregado.",
+      };
+    }
+  }, [requestsSnapshot]);
+  const adminStore = adminStoreResult.data;
+  const requests = requestsResult.data;
+  const adminStorageError = adminSaveError || adminStoreResult.error || requestsResult.error;
+
+  const openAdminPanel = useCallback(async () => {
+    setAdminSaveError("");
+    try {
+      await loadAdminDataAndMigrateLocal();
+      setAdminOpen(true);
+    } catch (error) {
+      console.error("Não foi possível carregar o painel administrativo do Supabase.", error);
+      setAdminSaveError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível carregar os dados administrativos do Supabase.",
+      );
+      throw error;
+    }
+  }, []);
+
+  async function saveAdminStore(nextStore: typeof defaultAdminStoreData) {
+    try {
+      await saveSupabaseStorefront(nextStore);
+      cacheAdminStore(nextStore);
+      setAdminSaveError("");
+      return true;
+    } catch (error) {
+      console.error("Não foi possível salvar as configurações administrativas.", error);
+      setAdminSaveError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar as alterações no Supabase.",
+      );
+      return false;
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    void loadPublicStorefront()
+      .then((store) => {
+        if (active && store) cacheAdminStore(store);
+      })
+      .catch((error: unknown) => {
+        console.error("Não foi possível carregar a vitrine do Supabase.", error);
+        if (active) {
+          setAdminSaveError("Não foi possível carregar o catálogo do Supabase.");
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreSession() {
+      const supabase = getSupabaseClient();
+      if (!supabase) return;
+      const { data, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      if (!data.user) return;
+
+      const profile = await loadSupabaseProfile(data.user.id);
+      if (!active) return;
+      if (profile.role === "admin") {
+        await openAdminPanel();
+      } else if (profile.latitude !== null && profile.longitude !== null) {
+        setCustomerProfile({
+          email: profile.email,
+          name: profile.name,
+          phone: profile.phone,
+          location: {
+            latitude: profile.latitude,
+            longitude: profile.longitude,
+          },
+        });
+      } else {
+        throw new Error("O cadastro não possui localização GPS.");
+      }
+    }
+
+    void restoreSession().catch((error: unknown) => {
+      console.error("Não foi possível restaurar a sessão Supabase.", error);
+      if (active) {
+        setAdminSaveError("Não foi possível restaurar a sessão. Entre novamente.");
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [openAdminPanel]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = lightMode ? "light" : "dark";
@@ -59,7 +225,7 @@ export function Storefront() {
     };
   }, []);
 
-  const [selectedSizes, setSelectedSizes] = useState<Record<number, Size>>({});
+  const [selectedOptions, setSelectedOptions] = useState<Record<number, string>>({});
   const [selectedAddons, setSelectedAddons] = useState<Record<number, string[]>>({});
   const [customizingProductId, setCustomizingProductId] = useState<number | null>(null);
   const cartSnapshot = useSyncExternalStore(
@@ -67,24 +233,29 @@ export function Storefront() {
     getCartSnapshot,
     getServerCartSnapshot,
   );
-  const cart = useMemo(() => parseCart(cartSnapshot), [cartSnapshot]);
+  const cart = useMemo(
+    () => parseCart(cartSnapshot, adminStore.products, adminStore.addons),
+    [cartSnapshot, adminStore.products, adminStore.addons],
+  );
+  const availableProducts = adminStore.products.filter((product) => product.available);
+  const heroProduct =
+    availableProducts[0] ?? adminStore.products[0] ?? defaultAdminStoreData.products[0];
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
   const [orderComplete, setOrderComplete] = useState(false);
   const [orderNumber, setOrderNumber] = useState("");
-  const [orderSequence, setOrderSequence] = useState(0);
   const [whatsappOrderUrl, setWhatsappOrderUrl] = useState("");
 
   function setCart(update: (current: CartItem[]) => CartItem[]) {
-    const current = parseCart(getCartSnapshot());
+    const current = parseCart(getCartSnapshot(), adminStore.products, adminStore.addons);
     const next = update(current);
     window.localStorage.setItem(
       "gracai-cart",
       JSON.stringify(
         next.map((item) => ({
           product: { id: item.product.id },
-          size: item.size,
+          optionId: item.option.id,
           quantity: item.quantity,
           addons: item.addons,
         })),
@@ -97,23 +268,46 @@ export function Storefront() {
   const subtotal = cart.reduce(
     (total, item) =>
       total +
-      (item.product.prices[item.size] +
-        item.addons.reduce((sum, id) => sum + getAddonPrice(id), 0)) *
+      (item.option.price +
+        item.addons.reduce((sum, id) => sum + getAddonPrice(id, adminStore.addons), 0)) *
         item.quantity,
     0,
   );
   const total = subtotal;
-  const customizingProduct = products.find((product) => product.id === customizingProductId);
+  const customizingProduct = adminStore.products.find((product) => product.id === customizingProductId);
+  const customizingOption = customizingProduct?.options.find(
+    (option) => option.id === selectedOptions[customizingProduct.id],
+  );
   const customizationTotal = customizingProduct
-    ? customizingProduct.prices[selectedSizes[customizingProduct.id] ?? "300ml"] +
+    ? (customizingOption?.price ?? 0) +
       (selectedAddons[customizingProduct.id] ?? []).reduce(
-        (sum, id) => sum + getAddonPrice(id),
+        (sum, id) => sum + getAddonPrice(id, adminStore.addons),
         0,
       )
     : 0;
 
-  function addToCart(product: Product, size: Size) {
-    setSelectedSizes((current) => ({ ...current, [product.id]: size }));
+  function addToCart(product: Product, option: ProductOption) {
+    if (product.customizable === false) {
+      setCart((current) => {
+        const existing = current.find(
+          (item) => item.product.id === product.id && item.option.id === option.id && item.addons.length === 0,
+        );
+        if (existing) {
+          return current.map((item) =>
+            item.product.id === product.id && item.option.id === option.id && item.addons.length === 0
+              ? { ...item, quantity: item.quantity + 1 }
+              : item,
+          );
+        }
+        return [...current, { product, option, quantity: 1, addons: [] }];
+      });
+      setCartOpen(true);
+      setCheckoutOpen(false);
+      setOrderComplete(false);
+      return;
+    }
+
+    setSelectedOptions((current) => ({ ...current, [product.id]: option.id }));
     setSelectedAddons((current) => ({ ...current, [product.id]: [] }));
     setCustomizingProductId(product.id);
     setCartOpen(true);
@@ -121,9 +315,10 @@ export function Storefront() {
     setOrderComplete(false);
   }
 
-  function selectSize(productId: number, size: Size) {
-    setSelectedSizes((current) => ({ ...current, [productId]: size }));
-    if (size === "200ml") {
+  function selectOption(productId: number, optionId: string) {
+    setSelectedOptions((current) => ({ ...current, [productId]: optionId }));
+    const product = adminStore.products.find((item) => item.id === productId);
+    if (product && isRestrictedAcaiOption(product, optionId)) {
       setSelectedAddons((current) => ({
         ...current,
         [productId]: (current[productId] ?? []).slice(0, 1),
@@ -132,7 +327,8 @@ export function Storefront() {
   }
 
   function toggleAddon(productId: number, addonId: string) {
-    const size = selectedSizes[productId] ?? "300ml";
+    const product = adminStore.products.find((item) => item.id === productId);
+    const optionId = selectedOptions[productId] ?? product?.options[0]?.id ?? "";
     setSelectedAddons((current) => {
       const currentIds = current[productId] ?? [];
       if (currentIds.includes(addonId)) {
@@ -141,46 +337,47 @@ export function Storefront() {
           [productId]: currentIds.filter((id) => id !== addonId),
         };
       }
-      if (size === "200ml" && currentIds.length >= 1) return current;
+      if (product && isRestrictedAcaiOption(product, optionId) && currentIds.length >= 1) return current;
       return { ...current, [productId]: [...currentIds, addonId] };
     });
   }
 
   function confirmAddToCart() {
-    const product = products.find((item) => item.id === customizingProductId);
+    const product = adminStore.products.find((item) => item.id === customizingProductId);
     if (!product) return;
-    const size = selectedSizes[product.id] ?? "300ml";
+    const option = product.options.find((item) => item.id === selectedOptions[product.id]);
+    if (!option) return;
     const selected = [...(selectedAddons[product.id] ?? [])]
-      .slice(0, size === "200ml" ? 1 : undefined)
+      .slice(0, isRestrictedAcaiOption(product, option.id) ? 1 : undefined)
       .sort();
     const addonKey = selected.join(",");
     setCart((current) => {
       const existing = current.find(
         (item) =>
           item.product.id === product.id &&
-          item.size === size &&
+          item.option.id === option.id &&
           [...item.addons].sort().join(",") === addonKey,
       );
       if (existing) {
         return current.map((item) =>
           item.product.id === product.id &&
-          item.size === size &&
+          item.option.id === option.id &&
           [...item.addons].sort().join(",") === addonKey
             ? { ...item, quantity: item.quantity + 1 }
             : item,
         );
       }
-      return [...current, { product, size, quantity: 1, addons: selected }];
+      return [...current, { product, option, quantity: 1, addons: selected }];
     });
     setCustomizingProductId(null);
   }
 
-  function changeQuantity(productId: number, size: Size, itemAddons: string[], amount: number) {
+  function changeQuantity(productId: number, optionId: string, itemAddons: string[], amount: number) {
     setCart((current) =>
       current
         .map((item) =>
           item.product.id === productId &&
-          item.size === size &&
+          item.option.id === optionId &&
           [...item.addons].sort().join(",") === [...itemAddons].sort().join(",")
             ? { ...item, quantity: item.quantity + amount }
             : item,
@@ -189,15 +386,16 @@ export function Storefront() {
     );
   }
 
-  function finishOrder(event: FormEvent<HTMLFormElement>) {
+  async function finishOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (orderSaving) return;
     const formData = new FormData(event.currentTarget);
-    const nextOrderNumber = `${generatedOrderId}-${orderSequence + 1}`;
+    const nextOrderNumber = `${Date.now().toString(36).toUpperCase()}-${window.crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const orderLines = cart.map((item) => {
-      const itemPrice = item.product.prices[item.size] +
-        item.addons.reduce((sum, id) => sum + getAddonPrice(id), 0);
-      const extras = item.addons.map(getAddonName).filter(Boolean);
-      return `• ${item.quantity}x ${item.product.name} ${item.size} — ${money(itemPrice * item.quantity)}\n  Complementos: ${extras.length ? extras.join(", ") : "Nenhum"}`;
+      const itemPrice = item.option.price +
+        item.addons.reduce((sum, id) => sum + getAddonPrice(id, adminStore.addons), 0);
+      const extras = item.addons.map((id) => getAddonName(id, adminStore.addons)).filter(Boolean);
+      return `• ${item.quantity}x ${item.product.name} ${item.option.label} — ${money(itemPrice * item.quantity)}\n  Complementos: ${extras.length ? extras.join(", ") : "Nenhum"}`;
     });
     const paymentLabel =
       paymentMethod === "pix" ? "Pix" : paymentMethod === "card" ? "Cartão" : "Dinheiro";
@@ -210,26 +408,74 @@ export function Storefront() {
       ...orderLines,
       "",
       `Forma de pagamento: ${paymentLabel} (na retirada)`,
-      "Retirada: no estabelecimento — Morro da Caixa d’água.",
+      `Retirada: no estabelecimento — ${adminStore.content.location}.`,
       `Total: ${money(total)}`,
     ].join("\n");
     const orderUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+    const request: WhatsAppRequest = {
+      id: nextOrderNumber,
+      createdAt: new Date().toISOString(),
+      total,
+      items: cart.map((item) => ({
+        name: item.product.name,
+        optionLabel: item.option.label,
+        quantity: item.quantity,
+        addons: item.addons.map((id) => getAddonName(id, adminStore.addons) ?? id),
+      })),
+    };
+    setOrderSaving(true);
+    setCheckoutError("");
+    try {
+      await saveSupabaseOrder(
+        request,
+        String(formData.get("name")).trim(),
+        String(formData.get("phone")).trim(),
+        paymentMethod,
+      );
+      cacheWhatsAppRequests([...requests, request]);
+      setAdminSaveError("");
+    } catch (error) {
+      console.error("Não foi possível registrar o pedido no Supabase.", error);
+      setCheckoutError("Não foi possível salvar o pedido. Confira a conexão e a configuração do Supabase.");
+      return;
+    } finally {
+      setOrderSaving(false);
+    }
     setWhatsappOrderUrl(orderUrl);
     window.location.assign(orderUrl);
     setOrderNumber(nextOrderNumber);
-    setOrderSequence((sequence) => sequence + 1);
     setOrderComplete(true);
     setCheckoutOpen(false);
     setCart(() => []);
   }
 
+  async function logoutAdmin() {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setAdminSaveError("Supabase não está configurado.");
+      return;
+    }
+
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      setAdminOpen(false);
+    } catch (error) {
+      console.error("Não foi possível encerrar a sessão administrativa.", error);
+      setAdminSaveError("Não foi possível encerrar a sessão. Tente novamente.");
+    }
+  }
+
   return (
     <main className={`site-shell ${lightMode ? "theme-light" : ""}`}>
-      <AnnouncementBar />
+      <AnnouncementBar text={adminStore.content.announcement} />
       <SiteHeader
         activeSection={activeSection}
+        accountName={customerProfile?.name ?? null}
+        location={adminStore.content.location}
         itemCount={itemCount}
         lightMode={lightMode}
+        onOpenAccount={() => setAccountOpen(true)}
         onToggleTheme={() => setLightMode((current) => !current)}
         onOpenCart={() => {
           setCartOpen(true);
@@ -237,23 +483,64 @@ export function Storefront() {
           setOrderComplete(false);
         }}
       />
-      <HeroSection image={products[0].image} />
+      <AccountDialog
+        open={accountOpen}
+        profile={customerProfile}
+        onAdminAccess={openAdminPanel}
+        onClose={() => setAccountOpen(false)}
+        onProfileChange={setCustomerProfile}
+      />
+      <HeroSection
+        image={heroProduct.image}
+        eyebrow={adminStore.content.heroEyebrow}
+        title={adminStore.content.heroTitle}
+        accent={adminStore.content.heroAccent}
+        description={adminStore.content.heroDescription}
+        location={adminStore.content.location}
+      />
       <BenefitsSection />
-      <ProductMenu product={products[0]} onChooseSize={(size) => addToCart(products[0], size)} />
-      <DeliveryBanner whatsappNumber={whatsappNumber} />
-      <SiteFooter whatsappNumber={whatsappNumber} />
+      <ProductMenu
+        products={availableProducts}
+        kicker={adminStore.content.menuKicker}
+        title={adminStore.content.menuTitle}
+        description={adminStore.content.menuDescription}
+        onChooseOption={addToCart}
+      />
+      <DeliveryBanner
+        whatsappNumber={whatsappNumber}
+        title={adminStore.content.bannerTitle}
+        description={adminStore.content.bannerDescription}
+      />
+      <SiteFooter whatsappNumber={whatsappNumber} location={adminStore.content.location} />
+      {adminOpen && (
+        <AdminPanel
+          data={adminStore}
+          requests={requests}
+          storageError={adminStorageError}
+          onClose={() => {
+            setAdminOpen(false);
+          }}
+          onLogout={logoutAdmin}
+          onSave={saveAdminStore}
+        />
+      )}
       {cartOpen && (
         <CartDrawer
           cart={cart}
           checkoutOpen={checkoutOpen}
+          checkoutError={checkoutError}
+          customerName={customerProfile?.name ?? ""}
+          customerPhone={customerProfile?.phone ?? ""}
+          addons={adminStore.addons}
           customizationTotal={customizationTotal}
           customizingProduct={customizingProduct}
           itemCount={itemCount}
           orderComplete={orderComplete}
           orderNumber={orderNumber}
+          orderSaving={orderSaving}
           paymentMethod={paymentMethod}
           selectedAddons={selectedAddons}
-          selectedSizes={selectedSizes}
+          selectedOptions={selectedOptions}
           subtotal={subtotal}
           total={total}
           whatsappOrderUrl={whatsappOrderUrl}
@@ -264,8 +551,8 @@ export function Storefront() {
           onFinishOrder={finishOrder}
           onOpenCheckout={() => setCheckoutOpen(true)}
           onPaymentMethodChange={setPaymentMethod}
-          onSelectSize={(size) => {
-            if (customizingProduct) selectSize(customizingProduct.id, size);
+          onSelectOption={(optionId) => {
+            if (customizingProduct) selectOption(customizingProduct.id, optionId);
           }}
           onToggleAddon={(addonId) => {
             if (customizingProduct) toggleAddon(customizingProduct.id, addonId);

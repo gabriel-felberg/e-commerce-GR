@@ -2,16 +2,22 @@ import { Icon } from "./icon";
 
 type SiteHeaderProps = {
   activeSection: string;
+  accountName: string | null;
+  location: string;
   itemCount: number;
   lightMode: boolean;
+  onOpenAccount: () => void;
   onToggleTheme: () => void;
   onOpenCart: () => void;
 };
 
 export function SiteHeader({
   activeSection,
+  accountName,
+  location,
   itemCount,
   lightMode,
+  onOpenAccount,
   onToggleTheme,
   onOpenCart,
 }: SiteHeaderProps) {
@@ -29,7 +35,7 @@ export function SiteHeader({
       <div className="header-actions">
         <a className="location-link" href="#entrega">
           <Icon name="pin" size={17} />
-          <span>Estamos no <strong>Morro da Caixa d’água</strong></span>
+          <span>Estamos no <strong>{location}</strong></span>
         </a>
         <button
           className="theme-toggle"
@@ -40,6 +46,15 @@ export function SiteHeader({
         >
           <span aria-hidden="true">{lightMode ? "☾" : "☼"}</span>
           <small>{lightMode ? "Escuro" : "Claro"}</small>
+        </button>
+        <button
+          className="account-button"
+          type="button"
+          onClick={onOpenAccount}
+          aria-label={accountName ? `Minha conta: ${accountName}` : "Entrar ou criar conta"}
+        >
+          <Icon name="user" size={17} />
+          <span>{accountName ?? "Entrar"}</span>
         </button>
         <button
           className="cart-button"

@@ -1,35 +1,39 @@
 import type { FormEvent } from "react";
 import {
   addonCategories,
-  addons,
   getAddonName,
   getAddonPrice,
+  isRestrictedAcaiOption,
   money,
-  sizeOptions,
   type CartItem,
   type PaymentMethod,
   type Product,
-  type Size,
 } from "../lib/catalog";
+import type { ManagedAddon } from "../lib/admin-data";
 import { Icon } from "./icon";
 
 type CartDrawerProps = {
   cart: CartItem[];
   checkoutOpen: boolean;
+  checkoutError: string;
+  customerName: string;
+  customerPhone: string;
+  addons: ManagedAddon[];
   customizationTotal: number;
   customizingProduct: Product | undefined;
   itemCount: number;
   orderComplete: boolean;
   orderNumber: string;
+  orderSaving: boolean;
   paymentMethod: PaymentMethod;
   selectedAddons: Record<number, string[]>;
-  selectedSizes: Record<number, Size>;
+  selectedOptions: Record<number, string>;
   subtotal: number;
   total: number;
   whatsappOrderUrl: string;
   onChangeQuantity: (
     productId: number,
-    size: Size,
+    optionId: string,
     itemAddons: string[],
     amount: number,
   ) => void;
@@ -39,7 +43,7 @@ type CartDrawerProps = {
   onFinishOrder: (event: FormEvent<HTMLFormElement>) => void;
   onOpenCheckout: () => void;
   onPaymentMethodChange: (method: PaymentMethod) => void;
-  onSelectSize: (size: Size) => void;
+  onSelectOption: (optionId: string) => void;
   onToggleAddon: (addonId: string) => void;
   onConfirmAddToCart: () => void;
   onBackToStore: () => void;
@@ -48,14 +52,19 @@ type CartDrawerProps = {
 export function CartDrawer({
   cart,
   checkoutOpen,
+  checkoutError,
+  customerName,
+  customerPhone,
+  addons,
   customizationTotal,
   customizingProduct,
   itemCount,
   orderComplete,
   orderNumber,
+  orderSaving,
   paymentMethod,
   selectedAddons,
-  selectedSizes,
+  selectedOptions,
   subtotal,
   total,
   whatsappOrderUrl,
@@ -66,14 +75,14 @@ export function CartDrawer({
   onFinishOrder,
   onOpenCheckout,
   onPaymentMethodChange,
-  onSelectSize,
+  onSelectOption,
   onToggleAddon,
   onConfirmAddToCart,
   onBackToStore,
 }: CartDrawerProps) {
-  const selectedSize = customizingProduct
-    ? selectedSizes[customizingProduct.id] ?? "300ml"
-    : "300ml";
+  const selectedOptionId = customizingProduct
+    ? selectedOptions[customizingProduct.id] ?? customizingProduct.options[0]?.id ?? ""
+    : "";
   const selectedProductAddons = customizingProduct
     ? selectedAddons[customizingProduct.id] ?? []
     : [];
@@ -92,7 +101,7 @@ export function CartDrawer({
               {orderComplete ? "PEDIDO PRONTO" : checkoutOpen ? "QUASE LÁ!" : customizingProduct ? "MONTE DO SEU JEITO" : "SEU PEDIDO"}
             </span>
             <h2 id="drawer-title">
-              {orderComplete ? "Que delícia!" : checkoutOpen ? "Finalizar pedido" : customizingProduct ? "Personalize seu açaí" : "Sua sacola"}
+              {orderComplete ? "Que delícia!" : checkoutOpen ? "Finalizar pedido" : customizingProduct ? "Personalize seu pedido" : "Sua sacola"}
             </h2>
           </div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar sacola">
@@ -125,17 +134,17 @@ export function CartDrawer({
               <span>{customizingProduct.description}</span>
             </p>
             <fieldset className="customizer-sizes">
-              <legend>Escolha o tamanho</legend>
+              <legend>Escolha uma opção</legend>
               <div className="size-picker">
-                {sizeOptions.map((size) => (
+                {customizingProduct.options.map((option) => (
                   <button
                     type="button"
-                    key={size}
-                    className={selectedSize === size ? "size-active" : ""}
-                    onClick={() => onSelectSize(size)}
-                    aria-pressed={selectedSize === size}
+                    key={option.id}
+                    className={selectedOptionId === option.id ? "size-active" : ""}
+                    onClick={() => onSelectOption(option.id)}
+                    aria-pressed={selectedOptionId === option.id}
                   >
-                    {size} · {money(customizingProduct.prices[size])}
+                    {option.label} · {money(option.price)}
                   </button>
                 ))}
               </div>
@@ -143,18 +152,27 @@ export function CartDrawer({
             <fieldset className="customizer-addons">
               <legend>Escolha seus adicionais</legend>
               <p>
-                {selectedSize === "200ml"
-                  ? "No copo de 200 ml, escolha 1 item entre caldas, complementos e frutas. A partir de 300 ml, escolha à vontade."
-                  : "A partir de 300 ml, combine caldas, complementos e frutas à vontade."}{" "}
-                Nutella original + R$ 4,00.
+                {customizingProduct.category === "Açaí"
+                  ? isRestrictedAcaiOption(customizingProduct, selectedOptionId)
+                    ? "Nesta opção, escolha 1 item entre caldas, complementos e frutas. Nos tamanhos maiores, escolha à vontade."
+                    : "Combine caldas, complementos e frutas à vontade."
+                  : "Escolha os ingredientes disponíveis para personalizar este produto."}
               </p>
-              {addonCategories.map((category) => (
-                <div className="addon-category" key={category.id}>
-                  <h3>{category.title}</h3>
-                  <div className="addon-grid">
-                    {addons.filter((addon) => addon.category === category.id).map((addon) => {
+              {addonCategories.map((category) => {
+                const categoryAddons = addons.filter(
+                  (addon) => addon.category === category.id && addon.available,
+                );
+                if (!categoryAddons.length) return null;
+
+                return (
+                  <div className="addon-category" key={category.id}>
+                    <h3>{category.title}</h3>
+                    <div className="addon-grid">
+                      {categoryAddons.map((addon) => {
                       const selected = selectedProductAddons.includes(addon.id);
-                      const limitReached = selectedSize === "200ml" && selectedProductAddons.length >= 1;
+                      const limitReached =
+                        isRestrictedAcaiOption(customizingProduct, selectedOptionId) &&
+                        selectedProductAddons.length >= 1;
                       return (
                         <label
                           className={`addon-option ${selected ? "addon-selected" : ""} ${limitReached && !selected ? "addon-disabled" : ""}`}
@@ -171,10 +189,11 @@ export function CartDrawer({
                           <small>{addon.price ? `+ ${money(addon.price)}` : "grátis"}</small>
                         </label>
                       );
-                    })}
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </fieldset>
             <button className="checkout-button" type="button" onClick={onConfirmAddToCart}>
               Adicionar ao pedido · {money(customizationTotal)} <Icon name="arrow" size={18} />
@@ -188,8 +207,8 @@ export function CartDrawer({
               <span>{itemCount} {itemCount === 1 ? "item" : "itens"} no pedido</span>
               <strong>{money(total)}</strong>
             </div>
-            <label>Seu nome<input name="name" autoComplete="name" placeholder="Como podemos te chamar?" required /></label>
-            <label>Celular<input name="phone" type="tel" autoComplete="tel" placeholder="(27) 99999-9999" required /></label>
+            <label>Seu nome<input name="name" autoComplete="name" defaultValue={customerName} placeholder="Como podemos te chamar?" required /></label>
+            <label>Celular<input name="phone" type="tel" autoComplete="tel" defaultValue={customerPhone} placeholder="(27) 99999-9999" required /></label>
             <fieldset className="payment-options">
               <legend>Como prefere pagar?</legend>
               <label className={`payment-option ${paymentMethod === "pix" ? "payment-selected" : ""}`}>
@@ -212,8 +231,10 @@ export function CartDrawer({
               </label>
             </fieldset>
             <p className="payment-disclaimer">Ao finalizar, o WhatsApp abre com os dados do pedido. Confirme tocando em enviar. A retirada e o pagamento são feitos no estabelecimento.</p>
-            <button className="checkout-button" type="submit">
-              Enviar pedido pelo WhatsApp <Icon name="arrow" size={18} />
+            {checkoutError && <p className="account-message" role="alert">{checkoutError}</p>}
+            <button className="checkout-button" type="submit" disabled={orderSaving}>
+              {orderSaving ? "Salvando pedido..." : "Enviar pedido pelo WhatsApp"}
+              {!orderSaving && <Icon name="arrow" size={18} />}
             </button>
             <p className="secure-note">♡ Você confirma o pedido direto com a nossa equipe.</p>
           </form>
@@ -227,25 +248,25 @@ export function CartDrawer({
             </div>
             <div className="cart-items">
               {cart.map((item) => {
-                const unitPrice = item.product.prices[item.size] + item.addons.reduce(
-                  (sum, id) => sum + getAddonPrice(id),
+                const unitPrice = item.option.price + item.addons.reduce(
+                  (sum, id) => sum + getAddonPrice(id, addons),
                   0,
                 );
                 return (
-                  <div className="cart-item" key={`${item.product.id}-${item.size}-${item.addons.join("-")}`}>
+                  <div className="cart-item" key={`${item.product.id}-${item.option.id}-${item.addons.join("-")}`}>
                     <div className="cart-item-image" style={{ backgroundImage: `url("${item.product.image}")` }} />
                     <div className="cart-item-info">
                       <h3>{item.product.name}</h3>
-                      <span>{item.size} · {money(unitPrice)}</span>
+                      <span>{item.option.label} · {money(unitPrice)}</span>
                       {item.addons.length > 0 && (
                         <small className="cart-item-addons">
-                          {item.addons.map(getAddonName).filter(Boolean).join(", ")}
+                          {item.addons.map((id) => getAddonName(id, addons)).filter(Boolean).join(", ")}
                         </small>
                       )}
                       <div className="quantity-control">
                         <button
                           type="button"
-                          onClick={() => onChangeQuantity(item.product.id, item.size, item.addons, -1)}
+                          onClick={() => onChangeQuantity(item.product.id, item.option.id, item.addons, -1)}
                           aria-label={`Remover uma unidade de ${item.product.name}`}
                         >
                           <Icon name="minus" size={14} />
@@ -253,7 +274,7 @@ export function CartDrawer({
                         <span>{item.quantity}</span>
                         <button
                           type="button"
-                          onClick={() => onChangeQuantity(item.product.id, item.size, item.addons, 1)}
+                          onClick={() => onChangeQuantity(item.product.id, item.option.id, item.addons, 1)}
                           aria-label={`Adicionar uma unidade de ${item.product.name}`}
                         >
                           <Icon name="plus" size={14} />

@@ -1,17 +1,26 @@
 export type Size = "200ml" | "300ml" | "400ml" | "500ml";
 export type PaymentMethod = "pix" | "card" | "cash";
 
+export type ProductOption = {
+  id: string;
+  label: string;
+  price: number;
+};
+
 export type Product = {
   id: number;
   name: string;
   description: string;
-  prices: Record<Size, number>;
+  options: ProductOption[];
   image: string;
+  category?: string;
+  available?: boolean;
+  customizable?: boolean;
 };
 
 export type CartItem = {
   product: Product;
-  size: Size;
+  option: ProductOption;
   quantity: number;
   addons: string[];
 };
@@ -25,12 +34,12 @@ export type Addon = {
 };
 
 const bowlImage = "/gr-acai-bowl.jpeg";
-const bowlPrices: Record<Size, number> = {
-  "200ml": 10,
-  "300ml": 16,
-  "400ml": 19,
-  "500ml": 22,
-};
+const bowlOptions: ProductOption[] = [
+  { id: "size-200ml", label: "200 ml", price: 10 },
+  { id: "size-300ml", label: "300 ml", price: 16 },
+  { id: "size-400ml", label: "400 ml", price: 19 },
+  { id: "size-500ml", label: "500 ml", price: 22 },
+];
 
 export const whatsappNumber = "5527988389620";
 
@@ -39,42 +48,42 @@ export const products: Product[] = [
     id: 1,
     name: "GR Açaí tradicional",
     description: "Cremoso, refrescante e cheio de sabor.",
-    prices: bowlPrices,
+    options: bowlOptions,
     image: bowlImage,
   },
   {
     id: 2,
     name: "Morango & açaí",
     description: "Açaí geladinho com morango fresquinho.",
-    prices: bowlPrices,
+    options: bowlOptions,
     image: bowlImage,
   },
   {
     id: 3,
     name: "Banana & granola",
     description: "A combinação cremosa que dá vontade de repetir.",
-    prices: bowlPrices,
+    options: bowlOptions,
     image: bowlImage,
   },
   {
     id: 4,
     name: "Açaí tropical",
     description: "Escolha suas frutas e monte do seu jeito.",
-    prices: bowlPrices,
+    options: bowlOptions,
     image: bowlImage,
   },
   {
     id: 5,
     name: "Paçoca & leite em pó",
     description: "Uma mistura cremosa com gostinho de infância.",
-    prices: bowlPrices,
+    options: bowlOptions,
     image: bowlImage,
   },
   {
     id: 6,
     name: "Açaí com confeti",
     description: "Colorido, docinho e cheio de personalidade.",
-    prices: bowlPrices,
+    options: bowlOptions,
     image: bowlImage,
   },
 ];
@@ -107,7 +116,7 @@ export const addons: Addon[] = [
   { id: "calda-chocolate", name: "Calda de chocolate", price: 0, category: "sauce" },
   { id: "chocolate", name: "Chocolate bits", price: 0, category: "complement" },
   { id: "chantilly", name: "Chantilly", price: 0, category: "complement" },
-  { id: "condensado", name: "Leite condensado", price: 0, category: "complement" },
+  { id: "condensado", name: "Leite condensado", price: 0, category: "sauce" },
   { id: "pacoca", name: "Paçoca", price: 0, category: "complement" },
   { id: "leite-em-po", name: "Leite em pó", price: 0, category: "complement" },
   { id: "confeti", name: "Confeti", price: 0, category: "complement" },
@@ -128,8 +137,11 @@ export const addonCategories: { id: AddonCategory; title: string }[] = [
 export const money = (value: number) =>
   value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-export const getAddonPrice = (id: string) =>
-  addons.find((addon) => addon.id === id)?.price ?? 0;
+export const isRestrictedAcaiOption = (product: Product, optionId: string) =>
+  product.category === "Açaí" && optionId === "size-200ml";
 
-export const getAddonName = (id: string) =>
-  addons.find((addon) => addon.id === id)?.name;
+export const getAddonPrice = (id: string, catalog: Addon[] = addons) =>
+  catalog.find((addon) => addon.id === id)?.price ?? 0;
+
+export const getAddonName = (id: string, catalog: Addon[] = addons) =>
+  catalog.find((addon) => addon.id === id)?.name;

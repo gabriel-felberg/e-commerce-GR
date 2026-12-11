@@ -1,15 +1,29 @@
 import { Icon } from "./icon";
 
-export function HeroSection({ image }: { image: string }) {
+export function HeroSection({
+  image,
+  eyebrow,
+  title,
+  accent,
+  description,
+  location,
+}: {
+  image: string;
+  eyebrow: string;
+  title: string;
+  accent: string;
+  description: string;
+  location: string;
+}) {
   return (
     <section className="hero" id="inicio">
       <div className="hero-copy">
-        <div className="eyebrow"><span className="eyebrow-dot" /> O GR AÇAÍ CHEGOU</div>
-        <h1>Bateu vontade<br />de <span>açaí?</span></h1>
-        <p>Cremoso, refrescante e cheio de sabor. Feito com carinho pra compartilhar com quem você ama.</p>
+        <div className="eyebrow"><span className="eyebrow-dot" /> {eyebrow}</div>
+        <h1>{title}<br />de <span>{accent}</span></h1>
+        <p>{description}</p>
         <div className="hero-actions">
           <a className="button-primary" href="#cardapio">Montar meu copo <Icon name="arrow" size={18} /></a>
-          <div className="delivery-time"><Icon name="pin" size={17} /><span>Feito no <strong>Morro da Caixa d’água</strong></span></div>
+          <div className="delivery-time"><Icon name="pin" size={17} /><span>Feito no <strong>{location}</strong></span></div>
         </div>
         <div className="hero-sizes">
           <span>ESCOLHA SEU TAMANHO</span>

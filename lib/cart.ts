@@ -1,4 +1,9 @@
-import { addons, products, sizeOptions, type CartItem, type Size } from "./catalog";
+import {
+  addons,
+  isRestrictedAcaiOption,
+  products,
+  type CartItem,
+} from "./catalog";
 
 export function subscribeToCart(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -21,7 +26,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function parseCart(snapshot: string): CartItem[] {
+export function parseCart(
+  snapshot: string,
+  catalogProducts = products,
+  catalogAddons = addons,
+): CartItem[] {
   try {
     const stored: unknown = JSON.parse(snapshot);
     if (!Array.isArray(stored)) return [];
@@ -29,11 +38,17 @@ export function parseCart(snapshot: string): CartItem[] {
     return stored.flatMap((entry): CartItem[] => {
       if (!isRecord(entry) || !isRecord(entry.product)) return [];
       const productId = entry.product.id;
-      const product = products.find((candidate) => candidate.id === productId);
+      const product = catalogProducts.find((candidate) => candidate.id === productId);
+      const optionId =
+        typeof entry.optionId === "string"
+          ? entry.optionId
+          : typeof entry.size === "string"
+            ? `size-${entry.size}`
+            : "";
+      const option = product?.options.find((candidate) => candidate.id === optionId);
       if (
         !product ||
-        typeof entry.size !== "string" ||
-        !sizeOptions.some((size) => size === entry.size) ||
+        !option ||
         typeof entry.quantity !== "number" ||
         !Number.isInteger(entry.quantity) ||
         entry.quantity < 1
@@ -43,13 +58,13 @@ export function parseCart(snapshot: string): CartItem[] {
 
       return [{
         product,
-        size: entry.size as Size,
+        option,
         quantity: entry.quantity,
         addons: Array.isArray(entry.addons)
           ? [...new Set(entry.addons.filter(
               (id): id is string =>
-                typeof id === "string" && addons.some((addon) => addon.id === id),
-            ))].slice(0, entry.size === "200ml" ? 1 : undefined)
+                typeof id === "string" && catalogAddons.some((addon) => addon.id === id),
+            ))].slice(0, isRestrictedAcaiOption(product, option.id) ? 1 : undefined)
           : [],
       }];
     });

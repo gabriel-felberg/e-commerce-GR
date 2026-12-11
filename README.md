@@ -1,5 +1,25 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Configurar Supabase
+
+1. No SQL Editor do projeto Supabase, execute [`supabase/schema.sql`](./supabase/schema.sql). O script renomeia `pedidos`, `perfis` e `configuração_da_loja` para os nomes esperados pelo aplicativo antes de configurar as políticas.
+2. Copie `.env.example` para `.env.local` e preencha a URL do projeto e a chave anon/publicável. Reinicie o Next.js depois de alterar as variáveis.
+3. Em **Authentication → URL Configuration**, configure a URL do site e permita `http://localhost:3001/**` para desenvolvimento, além dos endereços de produção. O formulário usa a origem atual para redirecionar links de confirmação.
+4. Cadastre a conta que será administradora pela tela normal de cadastro e confirme o e-mail, se essa opção estiver ativa no Supabase.
+5. No SQL Editor, promova somente esse usuário, substituindo o e-mail:
+
+   ```sql
+   update public.profiles
+   set role = 'admin'
+   where email = 'admin@seudominio.com';
+   ```
+
+O acesso ao painel usa o e-mail e a senha da conta Supabase. A chave `service_role` não é necessária e não deve ser colocada em variáveis `NEXT_PUBLIC_*`.
+
+O catálogo, os ingredientes e o conteúdo da loja são públicos para leitura e editáveis somente por administradores. Pedidos podem ser criados sem login, mas só administradores podem consultá-los. Contas usam Supabase Auth; senhas não são gravadas na tabela de perfil.
+
+Na primeira entrada administrativa, o catálogo e os pedidos encontrados no `localStorage` deste navegador são importados se ainda não houver configuração na nuvem. Se já existir configuração no Supabase, ela prevalece. O carrinho continua salvo localmente.
+
 ## Getting Started
 
 First, run the development server:
