@@ -25,6 +25,8 @@ type CustomerAccount = CustomerProfile & {
 type AccountDialogProps = {
   open: boolean;
   profile: CustomerProfile | null;
+  adminOnly?: boolean;
+  notice?: string;
   onAdminAccess: () => Promise<void>;
   onClose: () => void;
   onProfileChange: (profile: CustomerProfile | null) => void;
@@ -33,6 +35,8 @@ type AccountDialogProps = {
 export function AccountDialog({
   open,
   profile,
+  adminOnly = false,
+  notice = "",
   onAdminAccess,
   onClose,
   onProfileChange,
@@ -158,8 +162,10 @@ export function AccountDialog({
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
+        const code = "code" in error ? String(error.code).toLowerCase() : "";
+        const description = `${error.message} ${code}`.toLowerCase().replace(/_/g, " ");
         setMessage(
-          error.message.toLowerCase().includes("email not confirmed")
+          description.includes("email not confirmed")
             ? "Seu e-mail ainda não foi confirmado. Use ou reenvie o link de confirmação."
             : "E-mail ou senha incorretos.",
         );
@@ -167,12 +173,15 @@ export function AccountDialog({
       }
       if (!data.user) throw new Error("O Supabase não retornou o usuário autenticado.");
 
-      const account = toCustomerAccount(await loadSupabaseProfile(data.user.id));
-      if (account.role === "admin") {
+      const supabaseProfile = await loadSupabaseProfile(data.user.id);
+      if (supabaseProfile.role === "admin") {
         await onAdminAccess();
         onClose();
+      } else if (adminOnly) {
+        setMessage("Esta conta não tem permissão para abrir o painel administrativo.");
+        return;
       } else {
-        onProfileChange(account);
+        onProfileChange(toCustomerAccount(supabaseProfile));
       }
       setMessage("");
     } catch (error) {
@@ -264,7 +273,13 @@ export function AccountDialog({
           <div>
             <span className="account-kicker">GR AÇAÍ · SUA CONTA</span>
             <h2 id="account-title">
-              {profile ? "Olá, " + profile.name : mode === "register" ? "Criar cadastro" : "Entrar"}
+              {profile
+                ? "Olá, " + profile.name
+                : adminOnly
+                  ? "Acesso administrativo"
+                  : mode === "register"
+                    ? "Criar cadastro"
+                    : "Entrar"}
             </h2>
           </div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar">
@@ -295,6 +310,7 @@ export function AccountDialog({
           </div>
         ) : (
           <>
+            {notice && <p className="account-message" role="alert">{notice}</p>}
             <form
               className="account-form"
               onSubmit={mode === "register" ? handleRegister : handleLogin}
@@ -381,21 +397,24 @@ export function AccountDialog({
                 </button>
               )}
             </form>
-            <p className="account-switch">
-              {mode === "register" ? "Já tem cadastro?" : "Ainda não tem cadastro?"}{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setMode(mode === "register" ? "login" : "register");
-                  setMessage("");
-                }}
-              >
-                {mode === "register" ? "Entrar" : "Criar conta"}
-              </button>
-            </p>
+            {!adminOnly && (
+              <p className="account-switch">
+                {mode === "register" ? "Já tem cadastro?" : "Ainda não tem cadastro?"}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(mode === "register" ? "login" : "register");
+                    setMessage("");
+                  }}
+                >
+                  {mode === "register" ? "Entrar" : "Criar conta"}
+                </button>
+              </p>
+            )}
             <p className="account-demo-note">
-              Contas e senhas são gerenciadas pelo Supabase Auth. O painel exige uma conta com
-              permissão administrativa.
+              {adminOnly
+                ? "Entre com a conta que possui permissão administrativa."
+                : "Contas e senhas são gerenciadas pelo Supabase Auth. O painel exige uma conta com permissão administrativa."}
             </p>
           </>
         )}

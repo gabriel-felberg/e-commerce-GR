@@ -4,9 +4,10 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 1. No SQL Editor do projeto Supabase, execute [`supabase/schema.sql`](./supabase/schema.sql). O script renomeia `pedidos`, `perfis` e `configuração_da_loja` para os nomes esperados pelo aplicativo antes de configurar as políticas.
 2. Copie `.env.example` para `.env.local` e preencha a URL do projeto e a chave anon/publicável. Reinicie o Next.js depois de alterar as variáveis.
-3. Em **Authentication → URL Configuration**, configure a URL do site e permita `http://localhost:3001/**` para desenvolvimento, além dos endereços de produção. O formulário usa a origem atual para redirecionar links de confirmação.
-4. Cadastre a conta que será administradora pela tela normal de cadastro e confirme o e-mail, se essa opção estiver ativa no Supabase.
-5. No SQL Editor, promova somente esse usuário, substituindo o e-mail:
+3. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ou `NEXT_PUBLIC_SUPABASE_ANON_KEY`) em **Settings → Environment Variables** para os ambientes usados e faça um novo deploy. Alterar apenas `.env.local` não configura o site publicado.
+4. Em **Authentication → URL Configuration**, configure a URL do site e permita `http://localhost:3001/**` para desenvolvimento, além dos endereços de produção. O formulário usa a origem atual para redirecionar links de confirmação.
+5. Cadastre a conta que será administradora pela tela normal de cadastro e confirme o e-mail, se essa opção estiver ativa no Supabase.
+6. No SQL Editor, promova somente esse usuário, substituindo o e-mail:
 
    ```sql
    update public.profiles
@@ -14,7 +15,7 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
    where email = 'admin@seudominio.com';
    ```
 
-O acesso ao painel usa o e-mail e a senha da conta Supabase. A chave `service_role` não é necessária e não deve ser colocada em variáveis `NEXT_PUBLIC_*`.
+O painel fica em `/admin` e usa o e-mail e a senha da conta Supabase com função administrativa. A chave `service_role` não é necessária e não deve ser colocada em variáveis `NEXT_PUBLIC_*`.
 
 O catálogo, os ingredientes e o conteúdo da loja são públicos para leitura e editáveis somente por administradores. Pedidos podem ser criados sem login, mas só administradores podem consultá-los. Contas usam Supabase Auth; senhas não são gravadas na tabela de perfil.
 

@@ -1,7 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -10,7 +10,6 @@ import {
 } from "react";
 import { AnnouncementBar } from "./announcement-bar";
 import { AccountDialog, type CustomerProfile } from "./account-dialog";
-import { AdminPanel } from "./admin-panel";
 import { BenefitsSection } from "./benefits-section";
 import { CartDrawer } from "./cart-drawer";
 import { DeliveryBanner } from "./delivery-banner";
@@ -48,20 +47,18 @@ import { getSupabaseClient } from "../lib/supabase-client";
 import {
   cacheAdminStore,
   cacheWhatsAppRequests,
-  loadAdminDataAndMigrateLocal,
   loadPublicStorefront,
   loadSupabaseProfile,
   saveSupabaseOrder,
-  saveSupabaseStorefront,
 } from "../lib/supabase-persistence";
 
 export function Storefront() {
+  const router = useRouter();
   const [lightMode, setLightMode] = useState(false);
   const [activeSection, setActiveSection] = useState("inicio");
   const [accountOpen, setAccountOpen] = useState(false);
+  const [accountNotice, setAccountNotice] = useState("");
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [adminSaveError, setAdminSaveError] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
   const [orderSaving, setOrderSaving] = useState(false);
   const adminStoreSnapshot = useSyncExternalStore(
@@ -99,40 +96,6 @@ export function Storefront() {
   }, [requestsSnapshot]);
   const adminStore = adminStoreResult.data;
   const requests = requestsResult.data;
-  const adminStorageError = adminSaveError || adminStoreResult.error || requestsResult.error;
-
-  const openAdminPanel = useCallback(async () => {
-    setAdminSaveError("");
-    try {
-      await loadAdminDataAndMigrateLocal();
-      setAdminOpen(true);
-    } catch (error) {
-      console.error("Não foi possível carregar o painel administrativo do Supabase.", error);
-      setAdminSaveError(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível carregar os dados administrativos do Supabase.",
-      );
-      throw error;
-    }
-  }, []);
-
-  async function saveAdminStore(nextStore: typeof defaultAdminStoreData) {
-    try {
-      await saveSupabaseStorefront(nextStore);
-      cacheAdminStore(nextStore);
-      setAdminSaveError("");
-      return true;
-    } catch (error) {
-      console.error("Não foi possível salvar as configurações administrativas.", error);
-      setAdminSaveError(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível salvar as alterações no Supabase.",
-      );
-      return false;
-    }
-  }
 
   useEffect(() => {
     let active = true;
@@ -142,9 +105,6 @@ export function Storefront() {
       })
       .catch((error: unknown) => {
         console.error("Não foi possível carregar a vitrine do Supabase.", error);
-        if (active) {
-          setAdminSaveError("Não foi possível carregar o catálogo do Supabase.");
-        }
       });
 
     return () => {
@@ -164,9 +124,7 @@ export function Storefront() {
 
       const profile = await loadSupabaseProfile(data.user.id);
       if (!active) return;
-      if (profile.role === "admin") {
-        await openAdminPanel();
-      } else if (profile.latitude !== null && profile.longitude !== null) {
+      if (profile.latitude !== null && profile.longitude !== null) {
         setCustomerProfile({
           email: profile.email,
           name: profile.name,
@@ -176,7 +134,7 @@ export function Storefront() {
             longitude: profile.longitude,
           },
         });
-      } else {
+      } else if (profile.role !== "admin") {
         throw new Error("O cadastro não possui localização GPS.");
       }
     }
@@ -184,14 +142,15 @@ export function Storefront() {
     void restoreSession().catch((error: unknown) => {
       console.error("Não foi possível restaurar a sessão Supabase.", error);
       if (active) {
-        setAdminSaveError("Não foi possível restaurar a sessão. Entre novamente.");
+        setAccountNotice("Não foi possível restaurar sua sessão. Entre novamente.");
+        setAccountOpen(true);
       }
     });
 
     return () => {
       active = false;
     };
-  }, [openAdminPanel]);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = lightMode ? "light" : "dark";
@@ -433,7 +392,6 @@ export function Storefront() {
         paymentMethod,
       );
       cacheWhatsAppRequests([...requests, request]);
-      setAdminSaveError("");
     } catch (error) {
       console.error("Não foi possível registrar o pedido no Supabase.", error);
       setCheckoutError("Não foi possível salvar o pedido. Confira a conexão e a configuração do Supabase.");
@@ -447,23 +405,6 @@ export function Storefront() {
     setOrderComplete(true);
     setCheckoutOpen(false);
     setCart(() => []);
-  }
-
-  async function logoutAdmin() {
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setAdminSaveError("Supabase não está configurado.");
-      return;
-    }
-
-    try {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-      setAdminOpen(false);
-    } catch (error) {
-      console.error("Não foi possível encerrar a sessão administrativa.", error);
-      setAdminSaveError("Não foi possível encerrar a sessão. Tente novamente.");
-    }
   }
 
   return (
@@ -486,9 +427,18 @@ export function Storefront() {
       <AccountDialog
         open={accountOpen}
         profile={customerProfile}
-        onAdminAccess={openAdminPanel}
-        onClose={() => setAccountOpen(false)}
-        onProfileChange={setCustomerProfile}
+        notice={accountNotice}
+        onAdminAccess={async () => {
+          router.push("/admin");
+        }}
+        onClose={() => {
+          setAccountOpen(false);
+          setAccountNotice("");
+        }}
+        onProfileChange={(profile) => {
+          setCustomerProfile(profile);
+          setAccountNotice("");
+        }}
       />
       <HeroSection
         image={heroProduct.image}
@@ -512,18 +462,6 @@ export function Storefront() {
         description={adminStore.content.bannerDescription}
       />
       <SiteFooter whatsappNumber={whatsappNumber} location={adminStore.content.location} />
-      {adminOpen && (
-        <AdminPanel
-          data={adminStore}
-          requests={requests}
-          storageError={adminStorageError}
-          onClose={() => {
-            setAdminOpen(false);
-          }}
-          onLogout={logoutAdmin}
-          onSave={saveAdminStore}
-        />
-      )}
       {cartOpen && (
         <CartDrawer
           cart={cart}

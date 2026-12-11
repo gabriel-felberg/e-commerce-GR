@@ -16,4 +16,4 @@ export function getSupabaseClient() {
 }
 
 export const supabaseSetupMessage =
-  "Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (ou NEXT_PUBLIC_SUPABASE_ANON_KEY) no arquivo .env.local.";
+  "Supabase não está configurado. Defina NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (ou NEXT_PUBLIC_SUPABASE_ANON_KEY) em .env.local (local) ou nas variáveis do projeto (Vercel: Settings → Environment Variables) e gere um novo deploy.";
