@@ -2,11 +2,11 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Configurar Supabase
 
-1. Em uma instalação nova, execute [`supabase/schema.sql`](./supabase/schema.sql) no SQL Editor do Supabase. Se o projeto já estiver configurado, execute a migração [`supabase/migrations/20261211_add_product_images.sql`](./supabase/migrations/20261211_add_product_images.sql) para configurar o bucket público de imagens com upload restrito a administradores.
+1. Em uma instalação nova, execute [`supabase/schema.sql`](./supabase/schema.sql) no SQL Editor do Supabase. Se o projeto já estiver configurado, execute [`supabase/migrations/20261212_fix_missing_profiles.sql`](./supabase/migrations/20261212_fix_missing_profiles.sql) para criar perfis ausentes e garantir o trigger de cadastro, e [`supabase/migrations/20261211_add_product_images.sql`](./supabase/migrations/20261211_add_product_images.sql) para configurar o bucket de imagens.
 2. Copie `.env.example` para `.env.local` e preencha a URL do projeto e a chave anon/publicável. Reinicie o Next.js depois de alterar as variáveis.
-3. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ou `NEXT_PUBLIC_SUPABASE_ANON_KEY`) em **Settings → Environment Variables** para os ambientes usados e faça um novo deploy. Alterar apenas `.env.local` não configura o site publicado.
-4. Em **Authentication → URL Configuration**, configure a URL do site e permita `http://localhost:3001/**` para desenvolvimento, além dos endereços de produção. O formulário usa a origem atual para redirecionar links de confirmação.
-5. Cadastre a conta que será administradora pela tela normal de cadastro e confirme o e-mail, se essa opção estiver ativa no Supabase.
+3. Para não exigir confirmação por e-mail e permitir login logo após o cadastro, desative **Confirm email** em **Authentication → Sign In / Providers → Email** no Supabase. O envio de mensagens de autenticação é gerenciado pelo Supabase, não pelo app.
+4. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ou `NEXT_PUBLIC_SUPABASE_ANON_KEY`) em **Settings → Environment Variables** para os ambientes usados e faça um novo deploy. Alterar apenas `.env.local` não configura o site publicado.
+5. Cadastre a conta que será administradora pela tela normal de cadastro.
 6. No SQL Editor, promova somente esse usuário, substituindo o e-mail:
 
    ```sql

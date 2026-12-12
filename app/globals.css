@@ -845,10 +845,6 @@ body { background: #0a0710; color: var(--ink); }
 .account-profile dd { margin: 0; color: #fff; font-size: 11px; overflow-wrap: anywhere; }
 .account-secondary-button { width: 100%; min-height: 42px; margin-top: 17px; border: 1px solid #49334e; border-radius: 8px; background: #1b1222; color: #fff; cursor: pointer; font-size: 10px; font-weight: 700; }
 .account-secondary-button:hover { border-color: var(--purple); color: var(--brand-yellow); }
-.account-resend-button { width: calc(100% - 48px); min-height: 38px; display: block; margin: 10px auto 0; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #b7a9bf; cursor: pointer; font-size: 9px; font-weight: 600; transition: border-color .15s ease, background-color .15s ease, color .15s ease; }
-.account-resend-button:hover:not(:disabled) { border-color: #49334e; background: #17101e; color: #fff; }
-.account-resend-button:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
-.account-resend-button:disabled { cursor: wait; opacity: .65; }
 
 .theme-light .account-button { border-color: #e3d5e5; background: #fff; color: #71157e; }
 .theme-light .account-button:hover { border-color: #8c4c98; background: #fbf5fc; }
@@ -872,8 +868,6 @@ body { background: #0a0710; color: var(--ink); }
 .theme-light .account-profile dd { color: #2c1c35; }
 .theme-light .account-secondary-button { border-color: #e3d8e5; background: #fff; color: #2c1c35; }
 .theme-light .account-secondary-button:hover { border-color: #a968b2; color: #71157e; }
-.theme-light .account-resend-button { color: #786c7d; }
-.theme-light .account-resend-button:hover:not(:disabled) { border-color: #e3d8e5; background: #f8f1fa; color: #71157e; }
 .admin-page { min-height: 100dvh; background: #0e0a14; color: #fff; }
 .admin-shell { width: min(1440px, 100%); min-height: 100dvh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; background: #0e0a14; }
 .admin-kicker { color: var(--brand-yellow); font-size: 8px; font-weight: 800; letter-spacing: .16em; }
@@ -998,7 +992,6 @@ body { background: #0a0710; color: var(--ink); }
   .account-button span { display: none; }
   .account-dialog-header { padding-right: 19px; padding-left: 19px; }
   .account-form { padding-right: 19px; padding-left: 19px; }
-  .account-resend-button { width: calc(100% - 38px); }
   .account-switch, .account-demo-note { margin-right: 19px; margin-left: 19px; }
   .account-profile { padding-right: 19px; padding-left: 19px; }
   .admin-shell { width: 100%; min-height: 100dvh; }

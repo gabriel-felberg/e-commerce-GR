@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Icon } from "./icon";
 import { getSupabaseClient, supabaseSetupMessage } from "../lib/supabase-client";
 import { useToast } from "./toast-provider";
@@ -64,7 +64,6 @@ export function AccountDialog({
   const [phone, setPhone] = useState("");
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [resendingConfirmation, setResendingConfirmation] = useState(false);
 
   useEffect(() => {
     if (notice) notify(notice, "error");
@@ -156,7 +155,6 @@ export function AccountDialog({
         email,
         password,
         options: {
-          emailRedirectTo: window.location.origin,
           data: {
             name,
             phone: digitsOnly(phoneValue),
@@ -168,7 +166,10 @@ export function AccountDialog({
       if (error) throw error;
       if (!data.user) throw new Error("O Supabase não retornou o usuário criado.");
       if (!data.session) {
-        notify("Cadastro criado. Confirme seu e-mail para entrar na conta.", "success");
+        notify(
+          "O Supabase ainda exige confirmação por e-mail. Desative “Confirm email” em Authentication → Sign In / Providers → Email para permitir login imediato.",
+          "error",
+        );
         return;
       }
 
@@ -212,7 +213,10 @@ export function AccountDialog({
         const code = "code" in error ? String(error.code).toLowerCase() : "";
         const description = `${error.message} ${code}`.toLowerCase().replace(/_/g, " ");
         if (description.includes("email not confirmed")) {
-          notify("Seu e-mail ainda não foi confirmado. Use ou reenvie o link de confirmação.", "error");
+          notify(
+            "Esta conta ainda está pendente de confirmação no Supabase. Confirme-a no painel de usuários do Supabase Auth.",
+            "error",
+          );
         } else if (
           code === "invalid_credentials" ||
           description.includes("invalid login credentials")
@@ -248,52 +252,6 @@ export function AccountDialog({
       );
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleResendConfirmation(event: MouseEvent<HTMLButtonElement>) {
-    const form = event.currentTarget.form;
-    if (!form) {
-      notify("Não foi possível ler o formulário. Recarregue a página.", "error");
-      return;
-    }
-
-    const emailValue = new FormData(form).get("email");
-    const email = typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
-    if (!email) {
-      notify("Informe seu e-mail para reenviar a confirmação.", "error");
-      return;
-    }
-    if (!isValidEmail(email)) {
-      notify("Informe um endereço de e-mail válido.", "error");
-      return;
-    }
-
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      notify(supabaseSetupMessage, "error");
-      return;
-    }
-
-    setResendingConfirmation(true);
-    try {
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email,
-        options: { emailRedirectTo: window.location.origin },
-      });
-      if (error) throw error;
-      notify("Se houver um cadastro pendente para esse e-mail, enviaremos um novo link.", "info");
-    } catch (error) {
-      console.error("Não foi possível reenviar a confirmação do cadastro.", error);
-      notify(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível reenviar o link de confirmação.",
-        "error",
-      );
-    } finally {
-      setResendingConfirmation(false);
     }
   }
 
@@ -471,11 +429,7 @@ export function AccountDialog({
                   )}
                 </div>
               )}
-              <button
-                className="checkout-button"
-                type="submit"
-                disabled={saving || resendingConfirmation}
-              >
+              <button className="checkout-button" type="submit" disabled={saving}>
                 {saving
                   ? "Conectando..."
                   : mode === "register"
@@ -484,17 +438,6 @@ export function AccountDialog({
                 <Icon name="arrow" size={18} />
               </button>
             </form>
-            {mode === "login" && (
-              <button
-                className="account-resend-button"
-                type="button"
-                form="account-auth-form"
-                onClick={(event) => void handleResendConfirmation(event)}
-                disabled={saving || resendingConfirmation}
-              >
-                {resendingConfirmation ? "Enviando link..." : "Reenviar confirmação de e-mail"}
-              </button>
-            )}
             {!adminOnly && (
               <p className="account-switch">
                 {mode === "register" ? "Já tem cadastro?" : "Ainda não tem cadastro?"}{" "}
