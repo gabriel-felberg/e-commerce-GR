@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   addonCategories,
   getAddonName,
@@ -10,12 +10,12 @@ import {
   type Product,
 } from "../lib/catalog";
 import type { ManagedAddon } from "../lib/admin-data";
+import { formatBrazilianPhone } from "../lib/customer-validation";
 import { Icon } from "./icon";
 
 type CartDrawerProps = {
   cart: CartItem[];
   checkoutOpen: boolean;
-  checkoutError: string;
   customerName: string;
   customerPhone: string;
   addons: ManagedAddon[];
@@ -52,7 +52,6 @@ type CartDrawerProps = {
 export function CartDrawer({
   cart,
   checkoutOpen,
-  checkoutError,
   customerName,
   customerPhone,
   addons,
@@ -80,6 +79,7 @@ export function CartDrawer({
   onConfirmAddToCart,
   onBackToStore,
 }: CartDrawerProps) {
+  const [phone, setPhone] = useState(() => formatBrazilianPhone(customerPhone));
   const selectedOptionId = customizingProduct
     ? selectedOptions[customizingProduct.id] ?? customizingProduct.options[0]?.id ?? ""
     : "";
@@ -201,14 +201,27 @@ export function CartDrawer({
             <button className="back-to-cart" type="button" onClick={onCloseCustomization}>Voltar ao cardápio</button>
           </div>
         ) : checkoutOpen ? (
-          <form className="checkout-form" onSubmit={onFinishOrder}>
+          <form className="checkout-form" noValidate onSubmit={onFinishOrder}>
             <button className="back-to-cart" type="button" onClick={onCloseCheckout}>← Voltar à sacola</button>
             <div className="checkout-summary">
               <span>{itemCount} {itemCount === 1 ? "item" : "itens"} no pedido</span>
               <strong>{money(total)}</strong>
             </div>
             <label>Seu nome<input name="name" autoComplete="name" defaultValue={customerName} placeholder="Como podemos te chamar?" required /></label>
-            <label>Celular<input name="phone" type="tel" autoComplete="tel" defaultValue={customerPhone} placeholder="(27) 99999-9999" required /></label>
+            <label>
+              Celular
+              <input
+                name="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                maxLength={15}
+                value={phone}
+                onChange={(event) => setPhone(formatBrazilianPhone(event.currentTarget.value))}
+                placeholder="(27) 99999-9999"
+                required
+              />
+            </label>
             <fieldset className="payment-options">
               <legend>Como prefere pagar?</legend>
               <label className={`payment-option ${paymentMethod === "pix" ? "payment-selected" : ""}`}>
@@ -231,7 +244,6 @@ export function CartDrawer({
               </label>
             </fieldset>
             <p className="payment-disclaimer">Ao finalizar, o WhatsApp abre com os dados do pedido. Confirme tocando em enviar. A retirada e o pagamento são feitos no estabelecimento.</p>
-            {checkoutError && <p className="account-message" role="alert">{checkoutError}</p>}
             <button className="checkout-button" type="submit" disabled={orderSaving}>
               {orderSaving ? "Salvando pedido..." : "Enviar pedido pelo WhatsApp"}
               {!orderSaving && <Icon name="arrow" size={18} />}

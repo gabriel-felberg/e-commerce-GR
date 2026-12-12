@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   addonCategories,
   money,
@@ -13,6 +13,12 @@ import {
   type StorePageContent,
   type WhatsAppRequest,
 } from "../lib/admin-data";
+import {
+  getProductImageValidationError,
+  productImageAccept,
+  uploadProductImage,
+} from "../lib/product-image-storage";
+import { useToast } from "./toast-provider";
 
 type AdminPanelProps = {
   data: AdminStoreData;
@@ -70,12 +76,71 @@ function readProductOptions(formData: FormData): ProductOption[] | null {
   return new Set(options.map((option) => option.id)).size === options.length ? options : null;
 }
 
+function getImageFile(formData: FormData) {
+  const imageFile = formData.get("imageFile");
+  return imageFile instanceof File && imageFile.size > 0 ? imageFile : null;
+}
+
+async function resolveProductImage(
+  formData: FormData,
+  notify: ReturnType<typeof useToast>,
+): Promise<string | null> {
+  const file = getImageFile(formData);
+  const manualImage = String(formData.get("image") ?? "").trim();
+  if (!file) {
+    if (!manualImage) {
+      notify("Escolha uma imagem ou informe o caminho/URL da imagem.", "error");
+      return null;
+    }
+    return manualImage;
+  }
+
+  try {
+    return await uploadProductImage(file);
+  } catch (error) {
+    console.error("Não foi possível enviar a imagem do produto.", error);
+    notify(
+      error instanceof Error ? error.message : "Não foi possível enviar a imagem do produto.",
+      "error",
+    );
+    return null;
+  }
+}
+
 function ProductFields({ product }: { product?: ManagedProduct }) {
+  const notify = useToast();
   const [options, setOptions] = useState<ProductOption[]>(() =>
     product?.options.map((option) => ({ ...option })) ?? [
       { id: "unit", label: "Unidade", price: 0 },
     ],
   );
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [draggingImage, setDraggingImage] = useState(false);
+  const imageInput = useRef<HTMLInputElement>(null);
+
+  function selectImage(file: File | undefined) {
+    if (!file) return;
+    const validationError = getProductImageValidationError(file);
+    if (validationError) {
+      setSelectedImage(null);
+      if (imageInput.current) imageInput.current.value = "";
+      notify(validationError, "error");
+      return;
+    }
+    setSelectedImage(file);
+  }
+
+  function handleImageDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDraggingImage(false);
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    if (imageInput.current) imageInput.current.files = transfer.files;
+    selectImage(file);
+  }
 
   function updateOption(optionId: string, field: "label" | "price", value: string) {
     setOptions((current) =>
@@ -121,9 +186,29 @@ function ProductFields({ product }: { product?: ManagedProduct }) {
         Descrição
         <input name="description" defaultValue={product?.description ?? ""} required />
       </label>
+      <label className={`admin-image-dropzone${draggingImage ? " dragging" : ""}`}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDraggingImage(true);
+        }}
+        onDragLeave={() => setDraggingImage(false)}
+        onDrop={handleImageDrop}
+      >
+        <input
+          ref={imageInput}
+          className="admin-image-file"
+          name="imageFile"
+          type="file"
+          accept={productImageAccept}
+          aria-label="Selecionar imagem do produto"
+          onChange={(event) => selectImage(event.currentTarget.files?.[0])}
+        />
+        <strong>{selectedImage?.name ?? "Arraste a imagem ou toque para selecionar"}</strong>
+        <small>JPG, PNG, WEBP ou AVIF · até 5 MB · envio ao salvar</small>
+      </label>
       <label>
-        Caminho ou URL da imagem
-        <input name="image" defaultValue={product?.image ?? "/gr-acai-bowl.jpeg"} required />
+        Caminho ou URL da imagem (opcional se enviar arquivo)
+        <input name="image" defaultValue={product?.image ?? "/gr-acai-bowl.jpeg"} />
       </label>
       <div className="admin-option-grid">
         {options.map((option) => (
@@ -185,19 +270,16 @@ export function AdminPanel({
   onSave,
 }: AdminPanelProps) {
   const [tab, setTab] = useState<AdminTab>("inicio");
-  const [feedback, setFeedback] = useState("");
-  const [toast, setToast] = useState("");
   const [newProductFormKey, setNewProductFormKey] = useState(0);
+  const [productFormsKey, setProductFormsKey] = useState(0);
+  const notify = useToast();
 
   useEffect(() => {
-    if (!toast) return;
-    const timeout = window.setTimeout(() => setToast(""), 3500);
-    return () => window.clearTimeout(timeout);
-  }, [toast]);
+    if (storageError) notify(storageError, "error");
+  }, [storageError, notify]);
 
   function showToast(message: string) {
-    setFeedback("");
-    setToast(message);
+    notify(message, "success");
   }
 
   async function updateProduct(event: FormEvent<HTMLFormElement>, productId: number) {
@@ -206,18 +288,28 @@ export function AdminPanel({
     const formData = new FormData(form);
     const options = readProductOptions(formData);
     if (!options) {
-      setFeedback("Adicione ao menos uma opção com nome e preço válido.");
+      notify("Adicione ao menos uma opção com nome e preço válido.", "error");
       return;
     }
+
+    const name = String(formData.get("name")).trim();
+    const category = String(formData.get("category")).trim();
+    const description = String(formData.get("description")).trim();
+    if (!name || !category || !description) {
+      notify("Preencha todos os campos do produto.", "error");
+      return;
+    }
+    const image = await resolveProductImage(formData, notify);
+    if (!image) return;
 
     const nextProducts = data.products.map((product) =>
       product.id === productId
         ? {
             ...product,
-            name: String(formData.get("name")).trim(),
-            category: String(formData.get("category")).trim(),
-            description: String(formData.get("description")).trim(),
-            image: String(formData.get("image")).trim(),
+            name,
+            category,
+            description,
+            image,
             options,
             available: formData.has("available"),
             customizable: formData.has("customizable"),
@@ -226,9 +318,8 @@ export function AdminPanel({
     );
     if (await onSave({ ...data, products: nextProducts })) {
       form.closest("details")?.removeAttribute("open");
+      setProductFormsKey((key) => key + 1);
       showToast("Produto atualizado.");
-    } else {
-      setFeedback("Não foi possível salvar as alterações.");
     }
   }
 
@@ -238,18 +329,19 @@ export function AdminPanel({
     const formData = new FormData(event.currentTarget);
     const options = readProductOptions(formData);
     if (!options) {
-      setFeedback("Adicione ao menos uma opção com nome e preço válido.");
+      notify("Adicione ao menos uma opção com nome e preço válido.", "error");
       return;
     }
 
     const name = String(formData.get("name")).trim();
     const category = String(formData.get("category")).trim();
     const description = String(formData.get("description")).trim();
-    const image = String(formData.get("image")).trim();
-    if (!name || !category || !description || !image) {
-      setFeedback("Preencha todos os campos do novo produto.");
+    if (!name || !category || !description) {
+      notify("Preencha todos os campos do novo produto.", "error");
       return;
     }
+    const image = await resolveProductImage(formData, notify);
+    if (!image) return;
 
     const product: ManagedProduct = {
       id: Math.max(0, ...data.products.map((item) => item.id)) + 1,
@@ -266,8 +358,6 @@ export function AdminPanel({
       form.reset();
       setNewProductFormKey((key) => key + 1);
       showToast("Produto adicionado à vitrine.");
-    } else {
-      setFeedback("Não foi possível salvar o produto.");
     }
   }
 
@@ -279,7 +369,7 @@ export function AdminPanel({
     const name = String(formData.get("name")).trim();
     const category = formData.get("category");
     if (price === null || !name || !isAddonCategory(category)) {
-      setFeedback("Confira o nome e o preço do ingrediente.");
+      notify("Confira o nome e o preço do ingrediente.", "error");
       return;
     }
 
@@ -297,8 +387,6 @@ export function AdminPanel({
     if (await onSave({ ...data, addons: nextAddons })) {
       form.closest("details")?.removeAttribute("open");
       showToast("Ingrediente atualizado.");
-    } else {
-      setFeedback("Não foi possível salvar o ingrediente.");
     }
   }
 
@@ -309,7 +397,7 @@ export function AdminPanel({
     const name = String(formData.get("name")).trim();
     const category = formData.get("category");
     if (price === null || !name || !isAddonCategory(category)) {
-      setFeedback("Informe o nome e um preço válido para o ingrediente.");
+      notify("Informe o nome e um preço válido para o ingrediente.", "error");
       return;
     }
 
@@ -325,8 +413,6 @@ export function AdminPanel({
     if (saved) {
       form.reset();
       showToast("Ingrediente adicionado.");
-    } else {
-      setFeedback("Não foi possível salvar o ingrediente.");
     }
   }
 
@@ -347,31 +433,25 @@ export function AdminPanel({
       bannerDescription: String(formData.get("bannerDescription")).trim(),
     };
     if (Object.values(content).some((value) => !value)) {
-      setFeedback("Preencha os campos de conteúdo antes de salvar.");
+      notify("Preencha os campos de conteúdo antes de salvar.", "error");
       return;
     }
 
-    setFeedback(
-      await onSave({ ...data, content })
-        ? "Textos principais atualizados na vitrine."
-        : "Não foi possível salvar o conteúdo da página.",
-    );
+    if (await onSave({ ...data, content })) {
+      showToast("Textos principais atualizados na vitrine.");
+    }
   }
 
   async function deleteProduct(productId: number) {
-    setFeedback(
-      await onSave({ ...data, products: data.products.filter((product) => product.id !== productId) })
-        ? "Produto removido da vitrine."
-        : "Não foi possível remover o produto.",
-    );
+    if (await onSave({ ...data, products: data.products.filter((product) => product.id !== productId) })) {
+      showToast("Produto removido da vitrine.");
+    }
   }
 
   async function deleteAddon(addonId: string) {
-    setFeedback(
-      await onSave({ ...data, addons: data.addons.filter((addon) => addon.id !== addonId) })
-        ? "Ingrediente removido do cadastro."
-        : "Não foi possível remover o ingrediente.",
-    );
+    if (await onSave({ ...data, addons: data.addons.filter((addon) => addon.id !== addonId) })) {
+      showToast("Ingrediente removido do cadastro.");
+    }
   }
 
   const itemCount = requests.reduce(
@@ -401,8 +481,8 @@ export function AdminPanel({
   const popularProducts = [...productCounts.entries()].sort((first, second) => second[1] - first[1]);
 
   return (
-    <div className="admin-backdrop">
-      <section className="admin-shell" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+    <main className="admin-page">
+      <section className="admin-shell" aria-labelledby="admin-title">
         <header className="admin-topbar">
           <a className="brand" href="#inicio" aria-label="GR Açaí - início" onClick={onClose}>
             <span className="brand-image" role="img" aria-label="Logo original GR Açaí" />
@@ -432,10 +512,6 @@ export function AdminPanel({
           <p className="admin-storage-note">
             Catálogo e pedidos sincronizados com o Supabase. Solicitações enviadas ao WhatsApp não são vendas confirmadas.
           </p>
-          {storageError && <p className="admin-error" role="alert">{storageError}</p>}
-          {feedback && <p className="admin-error" role="alert">{feedback}</p>}
-          {toast && <div className="admin-toast" role="status" aria-live="polite">{toast}</div>}
-
           {tab === "inicio" && (
             <>
               <section className="admin-stats">
@@ -511,7 +587,7 @@ export function AdminPanel({
                         <span>{product.name}</span>
                         <small>{product.available ? "Na vitrine" : "Oculto"} · {product.category}</small>
                       </summary>
-                      <form className="admin-form" onSubmit={(event) => updateProduct(event, product.id)}>
+                      <form key={`${product.id}-${productFormsKey}`} className="admin-form" noValidate onSubmit={(event) => updateProduct(event, product.id)}>
                         <ProductFields key={product.id} product={product} />
                         <div className="admin-form-actions">
                           <button className="admin-save-button" type="submit">Salvar produto</button>
@@ -524,7 +600,7 @@ export function AdminPanel({
               </section>
               <section className="admin-card">
                 <div className="admin-card-heading"><div><h2>Adicionar produto</h2><p>Cadastre novas opções para expandir sua vitrine.</p></div></div>
-                <form className="admin-form" onSubmit={addProduct}>
+                <form className="admin-form" noValidate onSubmit={addProduct}>
                   <ProductFields key={newProductFormKey} />
                   <button className="admin-save-button" type="submit">Adicionar à vitrine</button>
                 </form>
@@ -540,7 +616,7 @@ export function AdminPanel({
                   {data.addons.map((addon) => (
                     <details className="admin-editor" key={addon.id}>
                       <summary><span>{addon.name}</span><small>{addon.available ? "Disponível" : "Indisponível"} · {categoryNames[addon.category]}</small></summary>
-                      <form className="admin-form" onSubmit={(event) => updateAddon(event, addon.id)}>
+                      <form className="admin-form" noValidate onSubmit={(event) => updateAddon(event, addon.id)}>
                         <label>Nome<input name="name" defaultValue={addon.name} required /></label>
                         <label>Categoria
                           <select name="category" defaultValue={addon.category}>
@@ -562,7 +638,7 @@ export function AdminPanel({
               </section>
               <section className="admin-card">
                 <div className="admin-card-heading"><div><h2>Novo ingrediente</h2><p>Adicione caldas, complementos ou frutas.</p></div></div>
-                <form className="admin-form" onSubmit={addAddon}>
+                <form className="admin-form" noValidate onSubmit={addAddon}>
                   <label>Nome<input name="name" placeholder="Ex.: creme de avelã" required /></label>
                   <label>Categoria
                     <select name="category" defaultValue="complement">
@@ -580,7 +656,7 @@ export function AdminPanel({
           {tab === "pagina" && (
             <section className="admin-card admin-content-editor">
               <div className="admin-card-heading"><div><h2>Textos principais</h2><p>Atualize as mensagens que aparecem na página inicial.</p></div></div>
-              <form className="admin-form admin-page-form" onSubmit={updatePageContent}>
+              <form className="admin-form admin-page-form" noValidate onSubmit={updatePageContent}>
                 <label>Faixa de anúncio<input name="announcement" defaultValue={data.content.announcement} required /></label>
                 <label>Chamada do topo<input name="heroEyebrow" defaultValue={data.content.heroEyebrow} required /></label>
                 <label>Título principal<input name="heroTitle" defaultValue={data.content.heroTitle} required /></label>
@@ -598,6 +674,6 @@ export function AdminPanel({
           )}
         </div>
       </section>
-    </div>
+    </main>
   );
 }

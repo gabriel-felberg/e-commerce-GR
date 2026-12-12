@@ -38,7 +38,9 @@ export async function loadSupabaseProfile(userId: string): Promise<SupabaseProfi
     .eq("id", userId)
     .single();
 
-  if (error) throw error;
+  if (error) {
+    throw error;
+  }
   if (
     !data ||
     typeof data.id !== "string" ||

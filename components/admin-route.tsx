@@ -10,9 +10,11 @@ import {
   saveSupabaseStorefront,
 } from "../lib/supabase-persistence";
 import { getSupabaseClient, supabaseSetupMessage } from "../lib/supabase-client";
+import { useToast } from "./toast-provider";
 
 export function AdminRoute() {
   const router = useRouter();
+  const notify = useToast();
   const supabase = getSupabaseClient();
   const [store, setStore] = useState<AdminStoreData | null>(null);
   const [requests, setRequests] = useState<WhatsAppRequest[]>([]);
@@ -95,6 +97,7 @@ export function AdminRoute() {
       setRequests([]);
       setNotice("");
       setStorageError("");
+      notify("Sessão administrativa encerrada.", "success");
     } catch (error) {
       console.error("Não foi possível encerrar a sessão administrativa.", error);
       setStorageError("Não foi possível encerrar a sessão. Tente novamente.");

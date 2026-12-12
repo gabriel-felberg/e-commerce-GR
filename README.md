@@ -2,7 +2,7 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Configurar Supabase
 
-1. No SQL Editor do projeto Supabase, execute [`supabase/schema.sql`](./supabase/schema.sql). O script renomeia `pedidos`, `perfis` e `configuração_da_loja` para os nomes esperados pelo aplicativo antes de configurar as políticas.
+1. Em uma instalação nova, execute [`supabase/schema.sql`](./supabase/schema.sql) no SQL Editor do Supabase. Se o projeto já estiver configurado, execute a migração [`supabase/migrations/20261211_add_product_images.sql`](./supabase/migrations/20261211_add_product_images.sql) para configurar o bucket público de imagens com upload restrito a administradores.
 2. Copie `.env.example` para `.env.local` e preencha a URL do projeto e a chave anon/publicável. Reinicie o Next.js depois de alterar as variáveis.
 3. Na Vercel, configure `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ou `NEXT_PUBLIC_SUPABASE_ANON_KEY`) em **Settings → Environment Variables** para os ambientes usados e faça um novo deploy. Alterar apenas `.env.local` não configura o site publicado.
 4. Em **Authentication → URL Configuration**, configure a URL do site e permita `http://localhost:3001/**` para desenvolvimento, além dos endereços de produção. O formulário usa a origem atual para redirecionar links de confirmação.
@@ -18,6 +18,8 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 O painel fica em `/admin` e usa o e-mail e a senha da conta Supabase com função administrativa. A chave `service_role` não é necessária e não deve ser colocada em variáveis `NEXT_PUBLIC_*`.
 
 O catálogo, os ingredientes e o conteúdo da loja são públicos para leitura e editáveis somente por administradores. Pedidos podem ser criados sem login, mas só administradores podem consultá-los. Contas usam Supabase Auth; senhas não são gravadas na tabela de perfil.
+
+O cadastro valida telefone brasileiro e e-mail. Para cadastrar fotos de produto, execute o schema ou migração acima: o bucket `product-images` permite leitura pública das imagens, mas exige uma sessão administrativa para enviar arquivos.
 
 Na primeira entrada administrativa, o catálogo e os pedidos encontrados no `localStorage` deste navegador são importados se ainda não houver configuração na nuvem. Se já existir configuração no Supabase, ela prevalece. O carrinho continua salvo localmente.
 

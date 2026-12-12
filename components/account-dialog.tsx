@@ -1,8 +1,15 @@
 "use client";
 
-import { useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { Icon } from "./icon";
 import { getSupabaseClient, supabaseSetupMessage } from "../lib/supabase-client";
+import { useToast } from "./toast-provider";
+import {
+  digitsOnly,
+  formatBrazilianPhone,
+  isValidBrazilianPhone,
+  isValidEmail,
+} from "../lib/customer-validation";
 import {
   loadSupabaseProfile,
   type SupabaseProfile,
@@ -12,14 +19,11 @@ export type CustomerProfile = {
   email: string;
   name: string;
   phone: string;
+  role: SupabaseProfile["role"];
   location: {
     latitude: number;
     longitude: number;
   };
-};
-
-type CustomerAccount = CustomerProfile & {
-  role: SupabaseProfile["role"];
 };
 
 type AccountDialogProps = {
@@ -32,6 +36,19 @@ type AccountDialogProps = {
   onProfileChange: (profile: CustomerProfile | null) => void;
 };
 
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return "";
+}
+
 export function AccountDialog({
   open,
   profile,
@@ -41,18 +58,23 @@ export function AccountDialog({
   onClose,
   onProfileChange,
 }: AccountDialogProps) {
+  const notify = useToast();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [location, setLocation] = useState<CustomerProfile["location"] | null>(null);
+  const [phone, setPhone] = useState("");
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [resendingConfirmation, setResendingConfirmation] = useState(false);
+
+  useEffect(() => {
+    if (notice) notify(notice, "error");
+  }, [notice, notify]);
 
   if (!open) return null;
 
   function captureLocation() {
-    setMessage("");
     if (!navigator.geolocation) {
-      setMessage("Este navegador não oferece acesso à localização.");
+      notify("Este navegador não oferece acesso à localização.", "error");
       return;
     }
 
@@ -61,6 +83,7 @@ export function AccountDialog({
       ({ coords }) => {
         setLocation({ latitude: coords.latitude, longitude: coords.longitude });
         setLocating(false);
+        notify("Localização capturada.", "success");
       },
       (error) => {
         const messages: Record<number, string> = {
@@ -68,13 +91,13 @@ export function AccountDialog({
           2: "Não foi possível determinar sua localização. Tente novamente.",
           3: "A localização demorou demais. Tente novamente.",
         };
-        setMessage(messages[error.code] ?? "Não foi possível acessar sua localização.");
+        notify(messages[error.code] ?? "Não foi possível acessar sua localização.", "error");
         setLocating(false);
       },
     );
   }
 
-  function toCustomerAccount(profile: SupabaseProfile): CustomerAccount {
+  function toCustomerAccount(profile: SupabaseProfile): CustomerProfile {
     if (profile.latitude === null || profile.longitude === null) {
       throw new Error("O cadastro não possui localização GPS. Entre em contato com a loja.");
     }
@@ -94,23 +117,36 @@ export function AccountDialog({
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    if (!location) {
-      setMessage("Use o botão para informar sua localização por GPS.");
-      return;
-    }
-
-    const name = String(formData.get("name")).trim();
-    const phone = String(formData.get("phone")).trim();
-    if (!name || !phone) {
-      setMessage("Informe seu nome e telefone.");
+    const name = String(formData.get("name") ?? "").trim();
+    const phoneValue = String(formData.get("phone") ?? "").trim();
+    if (!name || !phoneValue) {
+      notify("Preencha nome e telefone.", "error");
       return;
     }
 
     const email = String(formData.get("email")).trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      notify("Informe um endereço de e-mail válido.", "error");
+      return;
+    }
+    if (!isValidBrazilianPhone(phoneValue)) {
+      notify("Informe um telefone brasileiro válido com DDD.", "error");
+      return;
+    }
     const password = String(formData.get("password"));
+    if (password.length < 8) {
+      notify("A senha deve ter pelo menos 8 caracteres.", "error");
+      return;
+    }
+
+    if (!location) {
+      notify("Use o botão para informar sua localização por GPS.", "error");
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
-      setMessage(supabaseSetupMessage);
+      notify(supabaseSetupMessage, "error");
       return;
     }
 
@@ -123,7 +159,7 @@ export function AccountDialog({
           emailRedirectTo: window.location.origin,
           data: {
             name,
-            phone,
+            phone: digitsOnly(phoneValue),
             latitude: location.latitude,
             longitude: location.longitude,
           },
@@ -132,16 +168,16 @@ export function AccountDialog({
       if (error) throw error;
       if (!data.user) throw new Error("O Supabase não retornou o usuário criado.");
       if (!data.session) {
-        setMessage("Cadastro criado. Confirme seu e-mail para entrar na conta.");
+        notify("Cadastro criado. Confirme seu e-mail para entrar na conta.", "success");
         return;
       }
 
       const profile = toCustomerAccount(await loadSupabaseProfile(data.user.id));
       onProfileChange(profile);
-      setMessage("");
+      notify("Conta criada com sucesso.", "success");
     } catch (error) {
       console.error("Não foi possível criar a conta no Supabase.", error);
-      setMessage(error instanceof Error ? error.message : "Não foi possível criar a conta.");
+      notify(getErrorMessage(error) || "Não foi possível criar a conta.", "error");
     } finally {
       setSaving(false);
     }
@@ -151,42 +187,65 @@ export function AccountDialog({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const email = String(formData.get("email")).trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      notify("Informe um endereço de e-mail válido.", "error");
+      return;
+    }
+
     const password = String(formData.get("password"));
+    if (!password) {
+      notify("Informe sua senha.", "error");
+      return;
+    }
+
     const supabase = getSupabaseClient();
     if (!supabase) {
-      setMessage(supabaseSetupMessage);
+      notify(supabaseSetupMessage, "error");
       return;
     }
 
     setSaving(true);
+    let authenticated = false;
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         const code = "code" in error ? String(error.code).toLowerCase() : "";
         const description = `${error.message} ${code}`.toLowerCase().replace(/_/g, " ");
-        setMessage(
-          description.includes("email not confirmed")
-            ? "Seu e-mail ainda não foi confirmado. Use ou reenvie o link de confirmação."
-            : "E-mail ou senha incorretos.",
-        );
+        if (description.includes("email not confirmed")) {
+          notify("Seu e-mail ainda não foi confirmado. Use ou reenvie o link de confirmação.", "error");
+        } else if (
+          code === "invalid_credentials" ||
+          description.includes("invalid login credentials")
+        ) {
+          notify("E-mail ou senha incorretos.", "error");
+        } else {
+          notify(error.message || "Não foi possível autenticar sua conta. Tente novamente.", "error");
+        }
         return;
       }
       if (!data.user) throw new Error("O Supabase não retornou o usuário autenticado.");
 
+      authenticated = true;
       const supabaseProfile = await loadSupabaseProfile(data.user.id);
       if (supabaseProfile.role === "admin") {
         await onAdminAccess();
-        onClose();
+        notify("Acesso administrativo autorizado.", "success");
       } else if (adminOnly) {
-        setMessage("Esta conta não tem permissão para abrir o painel administrativo.");
+        notify("Esta conta não tem permissão para abrir o painel administrativo.", "error");
         return;
       } else {
         onProfileChange(toCustomerAccount(supabaseProfile));
+        notify("Login realizado com sucesso.", "success");
       }
-      setMessage("");
     } catch (error) {
       console.error("Não foi possível entrar na conta.", error);
-      setMessage(error instanceof Error ? error.message : "Não foi possível entrar na conta.");
+      const message = getErrorMessage(error);
+      notify(
+        authenticated
+          ? `Senha aceita, mas não foi possível carregar o acesso: ${message || "tente novamente."}`
+          : message || "Não foi possível entrar na conta.",
+        "error",
+      );
     } finally {
       setSaving(false);
     }
@@ -195,25 +254,28 @@ export function AccountDialog({
   async function handleResendConfirmation(event: MouseEvent<HTMLButtonElement>) {
     const form = event.currentTarget.form;
     if (!form) {
-      setMessage("Não foi possível ler o formulário. Recarregue a página.");
+      notify("Não foi possível ler o formulário. Recarregue a página.", "error");
       return;
     }
 
     const emailValue = new FormData(form).get("email");
     const email = typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
     if (!email) {
-      setMessage("Informe seu e-mail para reenviar a confirmação.");
+      notify("Informe seu e-mail para reenviar a confirmação.", "error");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      notify("Informe um endereço de e-mail válido.", "error");
       return;
     }
 
     const supabase = getSupabaseClient();
     if (!supabase) {
-      setMessage(supabaseSetupMessage);
+      notify(supabaseSetupMessage, "error");
       return;
     }
 
-    setSaving(true);
-    setMessage("");
+    setResendingConfirmation(true);
     try {
       const { error } = await supabase.auth.resend({
         type: "signup",
@@ -221,23 +283,24 @@ export function AccountDialog({
         options: { emailRedirectTo: window.location.origin },
       });
       if (error) throw error;
-      setMessage("Se houver um cadastro pendente para esse e-mail, enviaremos um novo link.");
+      notify("Se houver um cadastro pendente para esse e-mail, enviaremos um novo link.", "info");
     } catch (error) {
       console.error("Não foi possível reenviar a confirmação do cadastro.", error);
-      setMessage(
+      notify(
         error instanceof Error
           ? error.message
           : "Não foi possível reenviar o link de confirmação.",
+        "error",
       );
     } finally {
-      setSaving(false);
+      setResendingConfirmation(false);
     }
   }
 
   async function handleSignOut() {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      setMessage(supabaseSetupMessage);
+      notify(supabaseSetupMessage, "error");
       return;
     }
 
@@ -247,10 +310,27 @@ export function AccountDialog({
       if (error) throw error;
       onProfileChange(null);
       setMode("login");
-      setMessage("");
+      notify("Você saiu da sua conta.", "success");
     } catch (error) {
       console.error("Não foi possível encerrar a sessão.", error);
-      setMessage(error instanceof Error ? error.message : "Não foi possível sair da conta.");
+      notify(error instanceof Error ? error.message : "Não foi possível sair da conta.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function openAdminPanel() {
+    setSaving(true);
+    try {
+      await onAdminAccess();
+      notify("Acesso administrativo autorizado.", "success");
+      onClose();
+    } catch (error) {
+      console.error("Não foi possível abrir o painel administrativo.", error);
+      notify(
+        error instanceof Error ? error.message : "Não foi possível abrir o painel administrativo.",
+        "error",
+      );
     } finally {
       setSaving(false);
     }
@@ -292,13 +372,22 @@ export function AccountDialog({
             <p>Seu cadastro está ativo nesta sessão.</p>
             <dl>
               <div><dt>E-mail</dt><dd>{profile.email}</dd></div>
-              <div><dt>Telefone</dt><dd>{profile.phone}</dd></div>
+              <div><dt>Telefone</dt><dd>{formatBrazilianPhone(profile.phone)}</dd></div>
               <div>
                 <dt>Localização GPS</dt>
                 <dd>{profile.location.latitude.toFixed(5)}, {profile.location.longitude.toFixed(5)}</dd>
               </div>
             </dl>
-            {message && <p className="account-message" role="alert">{message}</p>}
+            {profile.role === "admin" && (
+              <button
+                className="account-secondary-button"
+                type="button"
+                onClick={() => void openAdminPanel()}
+                disabled={saving}
+              >
+                {saving ? "Abrindo painel..." : "Entrar no painel administrativo"}
+              </button>
+            )}
             <button
               className="account-secondary-button"
               type="button"
@@ -310,9 +399,10 @@ export function AccountDialog({
           </div>
         ) : (
           <>
-            {notice && <p className="account-message" role="alert">{notice}</p>}
             <form
+              id="account-auth-form"
               className="account-form"
+              noValidate
               onSubmit={mode === "register" ? handleRegister : handleLogin}
             >
               {mode === "register" && (
@@ -326,8 +416,12 @@ export function AccountDialog({
                     <input
                       name="phone"
                       type="tel"
+                      inputMode="tel"
                       autoComplete="tel"
+                      maxLength={15}
                       placeholder="(27) 99999-9999"
+                      value={phone}
+                      onChange={(event) => setPhone(formatBrazilianPhone(event.currentTarget.value))}
                       required
                     />
                   </label>
@@ -377,8 +471,11 @@ export function AccountDialog({
                   )}
                 </div>
               )}
-              {message && <p className="account-message" role="alert">{message}</p>}
-              <button className="checkout-button" type="submit" disabled={saving}>
+              <button
+                className="checkout-button"
+                type="submit"
+                disabled={saving || resendingConfirmation}
+              >
                 {saving
                   ? "Conectando..."
                   : mode === "register"
@@ -386,17 +483,18 @@ export function AccountDialog({
                     : "Entrar"}
                 <Icon name="arrow" size={18} />
               </button>
-              {mode === "login" && (
-                <button
-                  className="account-secondary-button"
-                  type="button"
-                  onClick={(event) => void handleResendConfirmation(event)}
-                  disabled={saving}
-                >
-                  {saving ? "Enviando link..." : "Reenviar confirmação de e-mail"}
-                </button>
-              )}
             </form>
+            {mode === "login" && (
+              <button
+                className="account-resend-button"
+                type="button"
+                form="account-auth-form"
+                onClick={(event) => void handleResendConfirmation(event)}
+                disabled={saving || resendingConfirmation}
+              >
+                {resendingConfirmation ? "Enviando link..." : "Reenviar confirmação de e-mail"}
+              </button>
+            )}
             {!adminOnly && (
               <p className="account-switch">
                 {mode === "register" ? "Já tem cadastro?" : "Ainda não tem cadastro?"}{" "}
@@ -404,7 +502,6 @@ export function AccountDialog({
                   type="button"
                   onClick={() => {
                     setMode(mode === "register" ? "login" : "register");
-                    setMessage("");
                   }}
                 >
                   {mode === "register" ? "Entrar" : "Criar conta"}

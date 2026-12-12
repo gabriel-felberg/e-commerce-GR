@@ -17,6 +17,12 @@ import { HeroSection } from "./hero-section";
 import { ProductMenu } from "./product-menu";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
+import { useToast } from "./toast-provider";
+import {
+  digitsOnly,
+  formatBrazilianPhone,
+  isValidBrazilianPhone,
+} from "../lib/customer-validation";
 import {
   getAddonName,
   getAddonPrice,
@@ -54,12 +60,12 @@ import {
 
 export function Storefront() {
   const router = useRouter();
+  const notify = useToast();
   const [lightMode, setLightMode] = useState(false);
   const [activeSection, setActiveSection] = useState("inicio");
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountNotice, setAccountNotice] = useState("");
   const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null);
-  const [checkoutError, setCheckoutError] = useState("");
   const [orderSaving, setOrderSaving] = useState(false);
   const adminStoreSnapshot = useSyncExternalStore(
     subscribeToAdminStore,
@@ -98,6 +104,10 @@ export function Storefront() {
   const requests = requestsResult.data;
 
   useEffect(() => {
+    if (adminStoreResult.error) notify(adminStoreResult.error, "error");
+  }, [adminStoreResult.error, notify]);
+
+  useEffect(() => {
     let active = true;
     void loadPublicStorefront()
       .then((store) => {
@@ -105,12 +115,15 @@ export function Storefront() {
       })
       .catch((error: unknown) => {
         console.error("Não foi possível carregar a vitrine do Supabase.", error);
+        if (active) {
+          notify("Não foi possível atualizar a vitrine. Confira sua conexão.", "error");
+        }
       });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     let active = true;
@@ -118,17 +131,19 @@ export function Storefront() {
     async function restoreSession() {
       const supabase = getSupabaseClient();
       if (!supabase) return;
-      const { data, error } = await supabase.auth.getUser();
+      const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
-      if (!data.user) return;
+      const user = data.session?.user;
+      if (!user) return;
 
-      const profile = await loadSupabaseProfile(data.user.id);
+      const profile = await loadSupabaseProfile(user.id);
       if (!active) return;
       if (profile.latitude !== null && profile.longitude !== null) {
         setCustomerProfile({
           email: profile.email,
           name: profile.name,
           phone: profile.phone,
+          role: profile.role,
           location: {
             latitude: profile.latitude,
             longitude: profile.longitude,
@@ -349,6 +364,17 @@ export function Storefront() {
     event.preventDefault();
     if (orderSaving) return;
     const formData = new FormData(event.currentTarget);
+    const customerName = String(formData.get("name") ?? "").trim();
+    if (!customerName) {
+      notify("Informe seu nome para finalizar o pedido.", "error");
+      return;
+    }
+    const phoneValue = String(formData.get("phone") ?? "");
+    if (!isValidBrazilianPhone(phoneValue)) {
+      notify("Informe um telefone brasileiro válido com DDD.", "error");
+      return;
+    }
+    const phone = digitsOnly(phoneValue);
     const nextOrderNumber = `${Date.now().toString(36).toUpperCase()}-${window.crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const orderLines = cart.map((item) => {
       const itemPrice = item.option.price +
@@ -360,8 +386,8 @@ export function Storefront() {
       paymentMethod === "pix" ? "Pix" : paymentMethod === "card" ? "Cartão" : "Dinheiro";
     const message = [
       `Pedido #${nextOrderNumber} · GR Açaí 💜`,
-      `Nome: ${formData.get("name")}`,
-      `Celular: ${formData.get("phone")}`,
+      `Nome: ${customerName}`,
+      `Celular: ${formatBrazilianPhone(phone)}`,
       "",
       "Itens:",
       ...orderLines,
@@ -383,23 +409,26 @@ export function Storefront() {
       })),
     };
     setOrderSaving(true);
-    setCheckoutError("");
     try {
       await saveSupabaseOrder(
         request,
-        String(formData.get("name")).trim(),
-        String(formData.get("phone")).trim(),
+        customerName,
+        phone,
         paymentMethod,
       );
       cacheWhatsAppRequests([...requests, request]);
     } catch (error) {
       console.error("Não foi possível registrar o pedido no Supabase.", error);
-      setCheckoutError("Não foi possível salvar o pedido. Confira a conexão e a configuração do Supabase.");
+      notify(
+        "Não foi possível salvar o pedido. Confira a conexão e a configuração do Supabase.",
+        "error",
+      );
       return;
     } finally {
       setOrderSaving(false);
     }
     setWhatsappOrderUrl(orderUrl);
+    notify("Pedido salvo. Agora confirme o envio pelo WhatsApp.", "success");
     window.location.assign(orderUrl);
     setOrderNumber(nextOrderNumber);
     setOrderComplete(true);
@@ -466,7 +495,6 @@ export function Storefront() {
         <CartDrawer
           cart={cart}
           checkoutOpen={checkoutOpen}
-          checkoutError={checkoutError}
           customerName={customerProfile?.name ?? ""}
           customerPhone={customerProfile?.phone ?? ""}
           addons={adminStore.addons}
