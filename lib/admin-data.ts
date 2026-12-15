@@ -33,10 +33,18 @@ export type StorePageContent = {
   bannerDescription: string;
 };
 
+export type StoreOpeningDay = {
+  weekday: number;
+  open: boolean;
+  opensAt: string;
+  closesAt: string;
+};
+
 export type AdminStoreData = {
   products: ManagedProduct[];
   addons: ManagedAddon[];
   content: StorePageContent;
+  openingHours: StoreOpeningDay[];
 };
 
 export type WhatsAppRequest = {
@@ -62,6 +70,12 @@ export const defaultAdminStoreData: AdminStoreData = {
     customizable: true,
   })),
   addons: addons.map((addon) => ({ ...addon, available: true })),
+  openingHours: Array.from({ length: 7 }, (_, weekday) => ({
+    weekday,
+    open: true,
+    opensAt: "09:00",
+    closesAt: "22:00",
+  })),
   content: {
     announcement: "Bateu vontade de açaí? Chama a gente no WhatsApp",
     heroEyebrow: "O GR AÇAÍ CHEGOU",
@@ -73,8 +87,8 @@ export const defaultAdminStoreData: AdminStoreData = {
     menuKicker: "AÇAÍ É AQUI!",
     menuTitle: "Escolha sua opção favorita.",
     menuDescription: "Escolha uma opção disponível e personalize com seus adicionais favoritos.",
-    bannerTitle: "Bateu vontade? Chama o GR Açaí no WhatsApp!",
-    bannerDescription: "Faça seu pedido pelo WhatsApp e retire no estabelecimento.",
+    bannerTitle: "Bateu vontade? Peça seu açaí!",
+    bannerDescription: "Faça seu pedido por no nosso cardápio e retire no estabelecimento.",
   },
 };
 
@@ -221,6 +235,27 @@ function parsePageContent(value: unknown): StorePageContent {
   };
 }
 
+function parseOpeningHours(value: unknown): StoreOpeningDay[] {
+  if (value === undefined) return defaultAdminStoreData.openingHours ?? [];
+  if (!Array.isArray(value) || value.length !== 7) {
+    throw new Error("Os horários de funcionamento salvos estão inválidos.");
+  }
+  const days = value.map((entry): StoreOpeningDay => {
+    if (
+      !isRecord(entry) || !Number.isInteger(entry.weekday) ||
+      typeof entry.weekday !== "number" || entry.weekday < 0 || entry.weekday > 6 ||
+      typeof entry.open !== "boolean" ||
+      typeof entry.opensAt !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.opensAt) ||
+      typeof entry.closesAt !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.closesAt)
+    ) throw new Error("Os horários de funcionamento salvos estão inválidos.");
+    return { weekday: entry.weekday, open: entry.open, opensAt: entry.opensAt, closesAt: entry.closesAt };
+  });
+  if (new Set(days.map((day) => day.weekday)).size !== 7) {
+    throw new Error("Os dias de funcionamento salvos estão inválidos.");
+  }
+  return days.sort((a, b) => a.weekday - b.weekday);
+}
+
 export function parseAdminStoreData(snapshot: string | null): AdminStoreData | null {
   if (!snapshot) return null;
 
@@ -237,6 +272,7 @@ export function parseAdminStoreData(snapshot: string | null): AdminStoreData | n
     products: value.products.map(parseManagedProduct),
     addons: value.addons.map(parseManagedAddon),
     content: parsePageContent(value.content),
+    openingHours: parseOpeningHours(value.openingHours),
   };
 }
 

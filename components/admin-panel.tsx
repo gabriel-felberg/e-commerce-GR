@@ -11,6 +11,7 @@ import {
   type ManagedAddon,
   type ManagedProduct,
   type StorePageContent,
+  type StoreOpeningDay,
   type WhatsAppRequest,
 } from "../lib/admin-data";
 import {
@@ -29,7 +30,9 @@ type AdminPanelProps = {
   onSave: (data: AdminStoreData) => Promise<boolean>;
 };
 
-type AdminTab = "inicio" | "produtos" | "ingredientes" | "pagina";
+type AdminTab = "inicio" | "produtos" | "ingredientes" | "pagina" | "horarios";
+
+const weekdays = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 
 const categoryNames = {
   sauce: "Calda",
@@ -442,6 +445,21 @@ export function AdminPanel({
     }
   }
 
+  async function updateOpeningHours(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const openingHours: StoreOpeningDay[] = weekdays.map((_, weekday) => {
+      const opensAt = String(formData.get(`opensAt-${weekday}`) ?? "09:00");
+      const closesAt = String(formData.get(`closesAt-${weekday}`) ?? "22:00");
+      return { weekday, open: formData.has(`open-${weekday}`), opensAt, closesAt };
+    });
+    if (openingHours.some((day) => day.open && day.opensAt >= day.closesAt)) {
+      notify("O horário de fechamento precisa ser depois do horário de abertura.", "error");
+      return;
+    }
+    if (await onSave({ ...data, openingHours })) showToast("Horários de funcionamento atualizados.");
+  }
+
   async function deleteProduct(productId: number) {
     if (await onSave({ ...data, products: data.products.filter((product) => product.id !== productId) })) {
       showToast("Produto removido da vitrine.");
@@ -498,7 +516,7 @@ export function AdminPanel({
           <div className="admin-page-heading">
             <div>
               <span className="admin-kicker">ÁREA DA LOJA</span>
-              <h1 id="admin-title">{tab === "inicio" ? "Visão geral" : tab === "produtos" ? "Produtos da vitrine" : tab === "ingredientes" ? "Ingredientes disponíveis" : "Conteúdo da página"}</h1>
+              <h1 id="admin-title">{tab === "inicio" ? "Visão geral" : tab === "produtos" ? "Produtos da vitrine" : tab === "ingredientes" ? "Ingredientes disponíveis" : tab === "horarios" ? "Funcionamento da loja" : "Conteúdo da página"}</h1>
               <p>Gerencie o catálogo e acompanhe os pedidos preparados para o WhatsApp.</p>
             </div>
             <nav className="admin-tabs" aria-label="Seções administrativas">
@@ -506,6 +524,7 @@ export function AdminPanel({
               <button type="button" className={tab === "produtos" ? "admin-tab selected" : "admin-tab"} onClick={() => setTab("produtos")}>Produtos</button>
               <button type="button" className={tab === "ingredientes" ? "admin-tab selected" : "admin-tab"} onClick={() => setTab("ingredientes")}>Ingredientes</button>
               <button type="button" className={tab === "pagina" ? "admin-tab selected" : "admin-tab"} onClick={() => setTab("pagina")}>Página</button>
+              <button type="button" className={tab === "horarios" ? "admin-tab selected" : "admin-tab"} onClick={() => setTab("horarios")}>Horários</button>
             </nav>
           </div>
 
@@ -669,6 +688,29 @@ export function AdminPanel({
                 <label>Título do banner de pedido<textarea name="bannerTitle" defaultValue={data.content.bannerTitle} required /></label>
                 <label>Descrição do banner<textarea name="bannerDescription" defaultValue={data.content.bannerDescription} required /></label>
                 <button className="admin-save-button" type="submit">Salvar conteúdo da página</button>
+              </form>
+            </section>
+          )}
+
+          {tab === "horarios" && (
+            <section className="admin-card admin-hours-card">
+              <div className="admin-card-heading"><div><h2>Calendário semanal</h2><p>Marque os dias em que a loja abre e defina o horário de cada dia. O horário considera Brasília.</p></div></div>
+              <form className="admin-form" noValidate onSubmit={updateOpeningHours}>
+                <div className="admin-hours-grid">
+                  {weekdays.map((weekday, index) => {
+                    const day = data.openingHours?.find((entry) => entry.weekday === index);
+                    return (
+                      <div className={`admin-hours-day${day?.open ? " is-open" : ""}`} key={weekday}>
+                        <label className="admin-checkbox"><input name={`open-${index}`} type="checkbox" defaultChecked={day?.open ?? false} />{weekday}</label>
+                        <div className="admin-hours-times">
+                          <label>Abertura<input name={`opensAt-${index}`} type="time" defaultValue={day?.opensAt ?? "09:00"} required={day?.open} /></label>
+                          <label>Fechamento<input name={`closesAt-${index}`} type="time" defaultValue={day?.closesAt ?? "22:00"} required={day?.open} /></label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button className="admin-save-button" type="submit">Salvar horários</button>
               </form>
             </section>
           )}

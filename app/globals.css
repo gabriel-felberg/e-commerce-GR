@@ -944,6 +944,16 @@ body { background: #0a0710; color: var(--ink); }
 .admin-delete-button { border-color: #69404d; background: #2d1720; color: #ffc0ca; }
 .admin-delete-button:hover { border-color: #d94d6c; }
 .admin-content-editor { max-width: 900px; }
+.admin-hours-card { max-width: 980px; }
+.admin-hours-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.admin-hours-day { display: grid; gap: 10px; padding: 12px; border: 1px solid #302039; border-radius: 9px; background: #17101e; }
+.admin-hours-day.is-open { border-color: #63406b; }
+.admin-hours-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.admin-hours-times label { display: grid; gap: 5px; color: #c4b8cb; font-size: 8px; font-weight: 700; }
+.admin-hours-times input { width: 100%; min-height: 35px; padding: 6px 8px; border: 1px solid #49334e; border-radius: 7px; background: #21182a; color: #fff; color-scheme: dark; font-size: 11px; }
+.theme-light .admin-hours-day { border-color: #ece3ed; background: #fffafc; }
+.theme-light .admin-hours-times label { color: #54465c; }
+.theme-light .admin-hours-times input { border-color: #e3d8e5; background: #fff; color: #2c1c35; color-scheme: light; }
 .admin-page-form { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; border-top: 0; }
 .admin-page-form > label:nth-child(5), .admin-page-form > label:nth-child(9), .admin-page-form > label:nth-child(10), .admin-page-form > label:nth-child(11) { grid-column: 1 / -1; }
 .theme-light .admin-page { background: #fffafc; }
@@ -1002,7 +1012,7 @@ body { background: #0a0710; color: var(--ink); }
   .admin-top-actions { gap: 5px; }
   .admin-secondary-button { min-height: 32px; padding: 0 8px; font-size: 8px; }
   .admin-content { padding: 20px 14px 32px; }
-  .admin-tabs { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+  .admin-tabs { width: 100%; display: grid; grid-template-columns: repeat(5, 1fr); }
   .admin-tab { padding: 0 5px; font-size: 8px; }
   .admin-stats { grid-template-columns: 1fr; gap: 8px; }
   .admin-stat-card { padding: 12px; }
@@ -1011,6 +1021,7 @@ body { background: #0a0710; color: var(--ink); }
   .admin-card { padding: 13px; }
   .admin-page-form { grid-template-columns: 1fr; }
   .admin-page-form > label:nth-child(n) { grid-column: auto; }
+  .admin-hours-grid { grid-template-columns: 1fr; }
   .admin-chart { gap: 4px; }
   .admin-table-wrap th, .admin-table-wrap td { min-width: 100px; }
 }

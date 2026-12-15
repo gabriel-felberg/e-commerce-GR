@@ -50,6 +50,7 @@ import {
   subscribeToRequests,
 } from "../lib/admin-store";
 import { getSupabaseClient } from "../lib/supabase-client";
+import { isStoreOpenNow } from "../lib/store-hours";
 import {
   cacheAdminStore,
   cacheWhatsAppRequests,
@@ -363,6 +364,10 @@ export function Storefront() {
   async function finishOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (orderSaving) return;
+    if (!isStoreOpenNow(adminStore.openingHours ?? defaultAdminStoreData.openingHours ?? [])) {
+      notify("Não estamos em funcionamento agora. Confira nossos dias e horários e tente novamente quando a loja estiver aberta.", "error");
+      return;
+    }
     const formData = new FormData(event.currentTarget);
     const customerName = String(formData.get("name") ?? "").trim();
     if (!customerName) {
